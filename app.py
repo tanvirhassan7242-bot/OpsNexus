@@ -14,14 +14,21 @@ import html
 from datetime import datetime as _DT, timedelta as _TD, timezone as _TZ
 
 app = Flask(__name__)
-# NOTE: Production-e environment variable diye set korben (SECRET_KEY, ADMIN_IDENTIFIER, ADMIN_PASSWORD)
-app.secret_key = os.environ.get('SECRET_KEY', 'opsnexus_secret_key')
+# Secrets now come ONLY from environment variables (Vercel > Settings > Environment Variables):
+#   SECRET_KEY, ADMIN_IDENTIFIER, ADMIN_PASSWORD
+# Local testing: set them in your shell or run with FLASK_DEBUG=1 (insecure dev defaults, local only).
+_DEV = os.environ.get('FLASK_DEBUG') == '1'
+app.secret_key = os.environ.get('SECRET_KEY') or ('dev-only-secret-key' if _DEV else None)
+if not app.secret_key:
+    raise RuntimeError('SECRET_KEY environment variable is not set')
 # Stay logged in for 12 hours (refreshed on every click) so the session does not drop while working
 app.config['PERMANENT_SESSION_LIFETIME'] = _TD(hours=12)
 app.config['SESSION_COOKIE_SAMESITE'] = 'Lax'
 
-ADMIN_IDENTIFIER = os.environ.get('ADMIN_IDENTIFIER', "tanvir.hassan7242@gmail.com")
-ADMIN_PASSWORD = os.environ.get('ADMIN_PASSWORD', "T@nv1r#2022")
+ADMIN_IDENTIFIER = os.environ.get('ADMIN_IDENTIFIER') or ''
+ADMIN_PASSWORD = os.environ.get('ADMIN_PASSWORD') or ''
+if not (ADMIN_IDENTIFIER and ADMIN_PASSWORD):
+    print('WARNING: ADMIN_IDENTIFIER / ADMIN_PASSWORD env vars not set - Super Admin login disabled')
 
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
 DB_NAME = os.path.join(APP_DIR, 'fu_infotech.db')
@@ -29,6 +36,81 @@ if os.environ.get('VERCEL') == '1':
     DB_NAME = os.path.join(tempfile.gettempdir(), 'fu_infotech.db')
     if not os.path.exists(DB_NAME):
         shutil.copy2(os.path.join(APP_DIR, 'fu_infotech.db'), DB_NAME)
+
+# ---------------- Database connection (SQLite default, Turso optional) ----------------
+# Set TURSO_DATABASE_URL + TURSO_AUTH_TOKEN (Vercel env vars) to keep data permanently.
+# Without them the app behaves exactly as before (plain SQLite file).
+_TURSO_URL = os.environ.get('TURSO_DATABASE_URL') or ''
+_TURSO_TOKEN = os.environ.get('TURSO_AUTH_TOKEN') or ''
+
+
+class _TRow(object):
+    """Minimal sqlite3.Row look-alike (index, name, keys, iteration)."""
+    def __init__(self, cols, vals):
+        self._cols, self._vals = list(cols), tuple(vals)
+    def __getitem__(self, k):
+        if isinstance(k, str):
+            for i, c in enumerate(self._cols):
+                if c.lower() == k.lower():
+                    return self._vals[i]
+            raise IndexError('No item with that key')
+        return self._vals[k]
+    def keys(self): return list(self._cols)
+    def __iter__(self): return iter(self._vals)
+    def __len__(self): return len(self._vals)
+
+
+class _TCur(object):
+    def __init__(self, cur, conn): self._c, self._conn = cur, conn
+    def _wrap(self, r):
+        if r is None or self._conn.row_factory is None: return r
+        cols = [d[0] for d in (self._c.description or [])]
+        return _TRow(cols, r)
+    def fetchone(self): return self._wrap(self._c.fetchone())
+    def fetchall(self): return [self._wrap(r) for r in self._c.fetchall()]
+    def __iter__(self): return iter(self.fetchall())
+    @property
+    def lastrowid(self): return self._c.lastrowid
+    @property
+    def rowcount(self): return self._c.rowcount
+    @property
+    def description(self): return self._c.description
+
+
+class _TConn(object):
+    def __init__(self, raw):
+        self._raw = raw; self.row_factory = None
+    def execute(self, sql, params=()): return _TCur(self._raw.execute(sql, params), self)
+    def executemany(self, sql, seq): return _TCur(self._raw.executemany(sql, seq), self)
+    def executescript(self, sql): return self._raw.executescript(sql)
+    def cursor(self): return _TCur(self._raw.cursor(), self)
+    def commit(self):
+        self._raw.commit()
+        try: self._raw.sync()
+        except Exception as e: print('Turso sync warning:', e)
+    def rollback(self): return self._raw.rollback()
+    def close(self):
+        try: self._raw.close()
+        except Exception: pass
+    def __enter__(self): return self
+    def __exit__(self, *a):
+        if a[0] is None: self.commit()
+        else: self.rollback()
+        return False
+
+
+def _open_db():
+    if _TURSO_URL and _TURSO_TOKEN:
+        try:
+            libsql = __import__('libsql')
+            raw = libsql.connect(DB_NAME, sync_url=_TURSO_URL, auth_token=_TURSO_TOKEN)
+            try: raw.sync()
+            except Exception as e: print('Turso initial sync warning:', e)
+            return _TConn(raw)
+        except Exception as e:
+            print('Turso unavailable, falling back to local SQLite:', e)
+    return sqlite3.connect(DB_NAME)
+
 DATE_RE = re.compile(r'^\d{4}-\d{2}-\d{2}$')
 
 
@@ -154,7 +236,7 @@ def column_exists(cursor, table, column):
 
 
 def init_db():
-    conn = sqlite3.connect(DB_NAME)
+    conn = _open_db()
     cursor = conn.cursor()
     cursor.execute('''
         CREATE TABLE IF NOT EXISTS employees (
@@ -303,14 +385,14 @@ def init_db():
 init_db()
 DEFAULT_SETTINGS={'company_name':'OpsNexus','currency_symbol':'৳','date_format':'DD-MM-YYYY','rows_per_page':'10','active_operators':['GP','Robi','Banglalink','Airtel','Teletalk'],'operator_prefixes':{'GP':'017,013','Robi':'018','Banglalink':'019,014','Airtel':'016','Teletalk':'015'},'default_balance':'0','min_balance':'0','max_balance':'100000','low_balance_limit':'100','designations':'Executive, Manager, Officer, Staff','allow_duplicate_phone':False,'default_member_status':'active','requisition_types':'Phone Bill Increase, Accessories, Others','reject_remark_required':True,'max_requisition_amount':'50000','approval_roles':['Admin','HR'],'otp_expiry':'5','session_timeout':'30','wrong_login_limit':'5','otp_login_enabled':True,'notifications_enabled':True,'requisition_notifications':True,'low_balance_notifications':True,'log_retention_days':'90','print_header':'Official Company Report','print_footer':'System Generated Report','show_prepared_by':True,'show_approved_by':True,'theme_mode':'light','admin_password':''}
 def load_settings():
- c=sqlite3.connect(DB_NAME); c.execute('CREATE TABLE IF NOT EXISTS app_settings(key TEXT PRIMARY KEY,value TEXT NOT NULL)')
+ c=_open_db(); c.execute('CREATE TABLE IF NOT EXISTS app_settings(key TEXT PRIMARY KEY,value TEXT NOT NULL)')
  rows=c.execute('SELECT key,value FROM app_settings').fetchall(); c.close(); d=dict(DEFAULT_SETTINGS)
  for k,v in rows:
   try:d[k]=json.loads(v)
   except (ValueError,TypeError):d[k]=v
  return d
 def save_settings(d):
- c=sqlite3.connect(DB_NAME); c.execute('CREATE TABLE IF NOT EXISTS app_settings(key TEXT PRIMARY KEY,value TEXT NOT NULL)')
+ c=_open_db(); c.execute('CREATE TABLE IF NOT EXISTS app_settings(key TEXT PRIMARY KEY,value TEXT NOT NULL)')
  for k,v in d.items(): c.execute('INSERT INTO app_settings VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value',(k,json.dumps(v,ensure_ascii=False)))
  c.commit(); c.close()
 otp_storage = {}
@@ -382,7 +464,7 @@ def load_perms():
             for a, _lb in acts:
                 perms[(r, m, a)] = r[0] in _PERM_DEFAULT.get((m, a), '')
     try:
-        c = sqlite3.connect(DB_NAME)
+        c = _open_db()
         for r, m, a, v in c.execute("SELECT role,module,action,allowed FROM role_permissions").fetchall():
             if (r, m, a) in perms:
                 perms[(r, m, a)] = bool(v)
@@ -431,12 +513,23 @@ def _session_guard():
     if not session.get('logged_in') or request.endpoint in _GUARD_SKIP:
         return None
     session.permanent = True   # sliding 12h session
+    # Idle timeout from Settings > Security (minutes). 0 / blank / invalid = off.
+    try:
+        _mins = int(str(load_settings().get('session_timeout') or 0).strip() or 0)
+    except Exception:
+        _mins = 0
+    _now = int(_DT.now(_TZ.utc).timestamp())
+    _last = session.get('last_seen')
+    if _mins > 0 and _last and (_now - int(_last)) > _mins * 60:
+        session.clear()
+        return redirect(url_for('login'))
+    session['last_seen'] = _now
     if is_owner():
         session['actor_key'] = 'owner'
         return None
     row = None
     try:
-        c = sqlite3.connect(DB_NAME)
+        c = _open_db()
         c.row_factory = sqlite3.Row
         if session.get('db_id'):
             row = c.execute("SELECT id,role,status FROM app_users WHERE id=?", (session['db_id'],)).fetchone()
@@ -598,7 +691,7 @@ def get_user_theme(user_key):
     if not user_key:
         return 'default'
     try:
-        c = sqlite3.connect(DB_NAME)
+        c = _open_db()
         c.execute('CREATE TABLE IF NOT EXISTS user_themes(user_key TEXT PRIMARY KEY, theme TEXT NOT NULL)')
         row = c.execute('SELECT theme FROM user_themes WHERE user_key=?', (str(user_key).strip().lower(),)).fetchone()
         c.close()
@@ -607,7 +700,7 @@ def get_user_theme(user_key):
     return row[0] if row and row[0] in THEMES else 'default'
 
 def set_user_theme(user_key, theme):
-    c = sqlite3.connect(DB_NAME)
+    c = _open_db()
     c.execute('CREATE TABLE IF NOT EXISTS user_themes(user_key TEXT PRIMARY KEY, theme TEXT NOT NULL)')
     c.execute('INSERT INTO user_themes(user_key,theme) VALUES(?,?) ON CONFLICT(user_key) DO UPDATE SET theme=excluded.theme',
               (str(user_key).strip().lower(), theme))
@@ -1071,14 +1164,14 @@ def login():
                 session['user_id'] = 'ADMIN-7242'
                 session['profile_pic'] = ''
                 
-                conn = sqlite3.connect(DB_NAME)
+                conn = _open_db()
                 log_act(conn, "HR (Owner, full access) logged in directly with password")
                 conn.commit()
                 conn.close()
                 return redirect(url_for('dashboard'))
             else:
                 # Accounts created by an administrator use direct ID/email + password login.
-                user_conn = sqlite3.connect(DB_NAME)
+                user_conn = _open_db()
                 user_conn.row_factory = sqlite3.Row
                 account = user_conn.execute(
                     "SELECT * FROM app_users WHERE (user_id=? COLLATE NOCASE OR email=? COLLATE NOCASE) AND status='Active'",
@@ -1094,7 +1187,7 @@ def login():
                     session['db_id'] = account['id']
                     session['actor_key'] = 'U%d' % account['id']
                     session['profile_pic'] = ''
-                    log_conn = sqlite3.connect(DB_NAME)
+                    log_conn = _open_db()
                     log_act(log_conn, f"{account['role']} account {account['user_id']} logged in")
                     log_conn.commit()
                     log_conn.close()
@@ -1103,7 +1196,7 @@ def login():
                 if identifier.lower() == ADMIN_IDENTIFIER.lower():
                     error = "Incorrect password. Please try again."
                 else:
-                    chk_conn = sqlite3.connect(DB_NAME)
+                    chk_conn = _open_db()
                     chk_conn.row_factory = sqlite3.Row
                     any_acc = chk_conn.execute(
                         "SELECT password_hash,status FROM app_users WHERE user_id=? COLLATE NOCASE OR email=? COLLATE NOCASE",
@@ -1170,7 +1263,7 @@ def verify_otp():
                 
             session['profile_pic'] = ''
             
-            conn = sqlite3.connect(DB_NAME)
+            conn = _open_db()
             log_act(conn, f"User logged in as {session['role']}")
             conn.commit()
             conn.close()
@@ -1255,7 +1348,7 @@ def password_ok(pw):
 
 
 def _db():
-    conn = sqlite3.connect(DB_NAME)
+    conn = _open_db()
     conn.row_factory = sqlite3.Row
     return conn
 
@@ -1783,7 +1876,7 @@ def dashboard():
     from_date = safe_date(request.args.get('from_date', ''))
     to_date = safe_date(request.args.get('to_date', ''))
     
-    conn = sqlite3.connect(DB_NAME)
+    conn = _open_db()
     conn.row_factory = sqlite3.Row
     
     show_no_data_popup = False
@@ -2500,7 +2593,7 @@ def dashboard():
         # Office Requisition: "Total Cost Balance" + "Total Balance" (= money available in the fund). HR only.
         _hr_cards_r = ''
         if is_hr():
-            _fc = sqlite3.connect(DB_NAME)
+            _fc = _open_db()
             _fund_bal = fund_balance(_fc)
             _fc.close()
             _fund_col = '#10b981' if _fund_bal >= 0 else '#dc2626'
@@ -2572,7 +2665,7 @@ def dashboard():
         if not perm('users', 'view'):
             content_area = '<h2>Access denied</h2><p>You do not have permission to manage user accounts.</p>'
         else:
-            user_conn = sqlite3.connect(DB_NAME)
+            user_conn = _open_db()
             user_conn.row_factory = sqlite3.Row
             user_rows = user_conn.execute(
                 "SELECT id,full_name,user_id,email,role,status,created_at FROM app_users ORDER BY id DESC"
@@ -2698,7 +2791,7 @@ def dashboard():
         if role != 'HR':
             content_area = '<div class="panel"><h3>Access denied</h3><p>Only HR can open the Recycle Bin.</p></div>'
         else:
-            rb_conn = sqlite3.connect(DB_NAME)
+            rb_conn = _open_db()
             rb_conn.row_factory = sqlite3.Row
             recycle_ensure(rb_conn)
             rb_rows = rb_conn.execute("SELECT * FROM recycle_bin ORDER BY id DESC").fetchall()
@@ -2999,7 +3092,7 @@ def dashboard():
     notif_bell_html = HR_BELL_HTML if role == 'HR' else ''
     if role == 'HR':
         try:
-            _rc = sqlite3.connect(DB_NAME)
+            _rc = _open_db()
             recycle_ensure(_rc)
             _bin_count = _rc.execute("SELECT COUNT(*) FROM recycle_bin").fetchone()[0]
             _rc.close()
@@ -3069,7 +3162,7 @@ def create_user():
             or not re.fullmatch(r'[A-Za-z0-9._-]{3,40}', user_id)
             or len(password) < 8 or not email_valid or new_role not in allowed_roles):
         return redirect(url_for('dashboard', tab='users', success_msg='Invalid user details. Check fields and password (minimum 8 characters).'))
-    conn = sqlite3.connect(DB_NAME)
+    conn = _open_db()
     try:
         conn.execute("INSERT INTO app_users (full_name,user_id,email,password_hash,role,status) VALUES (?,?,?,?,?,'Pending')",
                      (full_name, user_id, email, generate_password_hash(password), new_role))
@@ -3103,7 +3196,7 @@ def edit_user():
             or not re.fullmatch(r'[A-Za-z0-9._-]{3,40}', user_id)
             or (password and len(password) < 8) or not email_valid or new_role not in allowed_roles):
         return redirect(url_for('dashboard', tab='users', success_msg='Invalid profile details.'))
-    conn = sqlite3.connect(DB_NAME)
+    conn = _open_db()
     if actor_role == 'HR' and not is_full():
         target = conn.execute("SELECT role FROM app_users WHERE id=?", (target_id,)).fetchone()
         if not target or target[0] != 'Member':
@@ -3142,7 +3235,7 @@ def edit_user():
 def approve_user(user_id):
     if not session.get('logged_in') or not perm('users', 'approve'):
         return redirect(url_for('login'))
-    conn = sqlite3.connect(DB_NAME)
+    conn = _open_db()
     cur = conn.execute("UPDATE app_users SET status='Active',approved_by=?,approved_at=CURRENT_TIMESTAMP WHERE id=? AND status='Pending'",
                        (session.get('name') or session.get('user'), user_id))
     if cur.rowcount:
@@ -3156,7 +3249,7 @@ def approve_user(user_id):
 def reject_user(user_id):
     if not session.get('logged_in') or not perm('users', 'approve'):
         return redirect(url_for('login'))
-    conn = sqlite3.connect(DB_NAME)
+    conn = _open_db()
     cur = conn.execute("UPDATE app_users SET status='Rejected' WHERE id=? AND status='Pending'", (user_id,))
     if cur.rowcount:
         log_act(conn, f"HR rejected user account ID {user_id}")
@@ -3170,7 +3263,7 @@ def delete_user(user_id):
     actor_role = session.get('role')
     if not session.get('logged_in') or not perm('users', 'delete'):
         return redirect(url_for('login'))
-    conn = sqlite3.connect(DB_NAME)
+    conn = _open_db()
     conn.row_factory = sqlite3.Row
     full_row = conn.execute("SELECT * FROM app_users WHERE id=?", (user_id,)).fetchone()
     target = (full_row['role'], full_row['email'], full_row['user_id']) if full_row else None
@@ -3231,7 +3324,7 @@ def settings_export_logs():
  # HR / owner export everybody's log; every other user exports only his own activities.
  if not session.get('logged_in') or not perm('settings', 'view'):return redirect(url_for('login'))
  from flask import make_response
- c=sqlite3.connect(DB_NAME)
+ c=_open_db()
  if is_hr():
   rows=c.execute('SELECT timestamp,action,COALESCE(actor_name,\'\') FROM activity_logs').fetchall()
  else:
@@ -3243,7 +3336,7 @@ def settings_export_logs():
 def settings_clear_logs():
  # Clearing the whole log is allowed for HR / owner only.
  if not session.get('logged_in') or not is_hr():return redirect(url_for('login'))
- c=sqlite3.connect(DB_NAME); c.execute('DELETE FROM activity_logs'); c.commit(); c.close()
+ c=_open_db(); c.execute('DELETE FROM activity_logs'); c.commit(); c.close()
  return redirect(url_for('dashboard',tab='settings',section='activity',success_msg='Activity logs cleared'))
 
 @app.route('/update_profile', methods=['POST'])
@@ -3259,7 +3352,7 @@ def update_profile():
     if profile_b64 and profile_b64.startswith('data:image/'):
         session['profile_pic'] = profile_b64
     # Role can only be changed from the Users page by an authorised person (never from your own profile).
-    conn = sqlite3.connect(DB_NAME)
+    conn = _open_db()
     log_act(conn, "Updated profile settings")
     conn.commit()
     conn.close()
@@ -3300,7 +3393,7 @@ def add_employee():
     if not valid:
         return redirect(url_for('dashboard', tab='employees', success_msg=f"Error: Phone prefix {prefix} does not match selected operator {operator}!"))
     
-    conn = sqlite3.connect(DB_NAME)
+    conn = _open_db()
     if not app_settings.get('allow_duplicate_phone', False):
         duplicate = conn.execute("SELECT 1 FROM employees WHERE phone = ? LIMIT 1", (phone,)).fetchone()
         if duplicate:
@@ -3320,7 +3413,7 @@ def delete_member(emp_id):
     if not session.get('logged_in') or not perm('members', 'delete'):
         return redirect(url_for('login'))
     
-    conn = sqlite3.connect(DB_NAME)
+    conn = _open_db()
     conn.row_factory = sqlite3.Row
     emp = conn.execute("SELECT * FROM employees WHERE id = ?", (emp_id,)).fetchone()
     
@@ -3343,7 +3436,7 @@ def bulk_delete_members():
         
     emp_ids = request.form.getlist('emp_ids')
     if emp_ids:
-        conn = sqlite3.connect(DB_NAME)
+        conn = _open_db()
         conn.row_factory = sqlite3.Row
         placeholders = ', '.join(['?'] * len(emp_ids))
         for _r in conn.execute(f"SELECT * FROM employees WHERE id IN ({placeholders})", emp_ids).fetchall():
@@ -3361,7 +3454,7 @@ def delete_requisition(req_id):
     if not session.get('logged_in') or not perm('requisitions', 'delete'):
         return redirect(url_for('login'))
     
-    conn = sqlite3.connect(DB_NAME)
+    conn = _open_db()
     conn.row_factory = sqlite3.Row
     _r = conn.execute("SELECT * FROM requisitions WHERE id = ?", (req_id,)).fetchone()
     if _r:
@@ -3379,7 +3472,7 @@ def bulk_delete_requisitions():
         
     req_ids = request.form.getlist('req_ids')
     if req_ids:
-        conn = sqlite3.connect(DB_NAME)
+        conn = _open_db()
         conn.row_factory = sqlite3.Row
         placeholders = ', '.join(['?'] * len(req_ids))
         for _r in conn.execute(f"SELECT * FROM requisitions WHERE id IN ({placeholders})", req_ids).fetchall():
@@ -3398,7 +3491,7 @@ def update_balance():
         return redirect(url_for('login'))
     emp_id = request.form.get('emp_id')
     new_balance = to_int(request.form.get('new_balance', 0))
-    conn = sqlite3.connect(DB_NAME)
+    conn = _open_db()
     conn.row_factory = sqlite3.Row
     emp = conn.execute("SELECT * FROM employees WHERE id = ?", (emp_id,)).fetchone()
     if emp:
@@ -3416,7 +3509,7 @@ def update_balance():
 def print_member(emp_id):
     if not session.get('logged_in'):
         return redirect(url_for('login'))
-    conn = sqlite3.connect(DB_NAME)
+    conn = _open_db()
     conn.row_factory = sqlite3.Row
     emp = conn.execute("SELECT * FROM employees WHERE id = ?", (emp_id,)).fetchone()
     conn.close()
@@ -3461,11 +3554,23 @@ def print_member(emp_id):
                 * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
                 html, body { margin: 0 !important; padding: 0 !important; background: #fff !important; }
                 .pad-bg { display: block; position: fixed; left: 0; top: 0; width: 210mm; height: 297mm; z-index: -1; }
-                .pad-bg img { width: 100%; height: 100%; display: block; }
-                .pad-top { height: 60mm; }
-                .pad-bot { height: 34mm; }
-                table.pad-wrap { width: 210mm; }
-                table.pad-wrap > tbody > tr > td { padding: 0 15mm !important; }
+                .pad-bg img { width: 210mm; height: 297mm; display: block; object-fit: fill; }
+                .pad-top { height: 58mm; }
+                .pad-bot { height: 32mm; }
+                table.pad-wrap { width: 210mm; table-layout: fixed; }
+                table.pad-wrap > tbody > tr > td { padding: 0 16mm !important; box-sizing: border-box; width: 210mm; }
+    html, body { width: 210mm !important; }
+    .print-container, .sheet { width: 100% !important; max-width: none !important; margin: 0 !important; box-sizing: border-box; }
+    .print-container, .sheet { font-size: 90%; }
+    h3, .report-title, .rtitle, .signature-box, .sign, .foot, .footer { page-break-inside: avoid; break-inside: avoid; }
+    h3 { page-break-after: avoid; break-after: avoid; }
+    tr, .card { page-break-inside: avoid; break-inside: avoid; }
+    table thead { display: table-header-group; }
+    .sign { margin-top: 28px !important; }
+    .signature-box { margin-top: 28px !important; }
+    .foot { margin-top: 14px !important; }
+    .footer { margin-top: 24px !important; }
+    .info-table td, .info-table th { padding: 8px 12px !important; font-size: 13.5px !important; }
                 .print-container .header .company-title, .sheet .head .company { display: none; }
             }
         </style>
@@ -3540,7 +3645,7 @@ def print_member(emp_id):
 def print_requisition(req_id):
     if not session.get('logged_in'):
         return redirect(url_for('login'))
-    conn = sqlite3.connect(DB_NAME)
+    conn = _open_db()
     conn.row_factory = sqlite3.Row
     req = conn.execute("SELECT * FROM requisitions WHERE id = ?", (req_id,)).fetchone()
     conn.close()
@@ -3584,11 +3689,23 @@ def print_requisition(req_id):
                 * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
                 html, body { margin: 0 !important; padding: 0 !important; background: #fff !important; }
                 .pad-bg { display: block; position: fixed; left: 0; top: 0; width: 210mm; height: 297mm; z-index: -1; }
-                .pad-bg img { width: 100%; height: 100%; display: block; }
-                .pad-top { height: 60mm; }
-                .pad-bot { height: 34mm; }
-                table.pad-wrap { width: 210mm; }
-                table.pad-wrap > tbody > tr > td { padding: 0 15mm !important; }
+                .pad-bg img { width: 210mm; height: 297mm; display: block; object-fit: fill; }
+                .pad-top { height: 58mm; }
+                .pad-bot { height: 32mm; }
+                table.pad-wrap { width: 210mm; table-layout: fixed; }
+                table.pad-wrap > tbody > tr > td { padding: 0 16mm !important; box-sizing: border-box; width: 210mm; }
+    html, body { width: 210mm !important; }
+    .print-container, .sheet { width: 100% !important; max-width: none !important; margin: 0 !important; box-sizing: border-box; }
+    .print-container, .sheet { font-size: 90%; }
+    h3, .report-title, .rtitle, .signature-box, .sign, .foot, .footer { page-break-inside: avoid; break-inside: avoid; }
+    h3 { page-break-after: avoid; break-after: avoid; }
+    tr, .card { page-break-inside: avoid; break-inside: avoid; }
+    table thead { display: table-header-group; }
+    .sign { margin-top: 28px !important; }
+    .signature-box { margin-top: 28px !important; }
+    .foot { margin-top: 14px !important; }
+    .footer { margin-top: 24px !important; }
+    .info-table td, .info-table th { padding: 8px 12px !important; font-size: 13.5px !important; }
                 .print-container .header .company-title, .sheet .head .company { display: none; }
             }
         </style>
@@ -3671,7 +3788,7 @@ def add_requisition():
     user = session.get('user_id', session.get('user'))
     req_type = request.form.get('req_type')
     details = request.form.get('details')
-    conn = sqlite3.connect(DB_NAME)
+    conn = _open_db()
     cursor = conn.cursor()
     try:
         cursor.execute("INSERT INTO requisitions (emp_name, type, details, status, created_date) VALUES (?, ?, ?, 'Pending', CURRENT_DATE)",
@@ -3692,7 +3809,7 @@ def update_requisition_details():
     req_id = request.form.get('req_id')
     req_type = request.form.get('req_type')
     details = request.form.get('details')
-    conn = sqlite3.connect(DB_NAME)
+    conn = _open_db()
     conn.execute("UPDATE requisitions SET type = ?, details = ? WHERE id = ?", (req_type, details, req_id))
     log_act(conn, f"Updated requisition #{req_id}")
     conn.commit()
@@ -3709,7 +3826,7 @@ def update_requisition(req_id, status):
         return redirect(url_for('dashboard', tab='requisitions', success_msg="Error: A remark is required to reject a requisition!"))
     if status not in ['Approved', 'Pending']:
         return redirect(url_for('dashboard', tab='requisitions', success_msg="Invalid status!"))
-    conn = sqlite3.connect(DB_NAME)
+    conn = _open_db()
     conn.execute("UPDATE requisitions SET status = ?, remark = NULL WHERE id = ?", (status, req_id))
     log_act(conn, f"Marked requisition #{req_id} as {status}")
     conn.commit()
@@ -3726,7 +3843,7 @@ def reject_requisition():
     if not remark and load_settings().get('reject_remark_required', True):
         return redirect(url_for('dashboard', tab='requisitions', success_msg="Error: A remark is required to reject a requisition!"))
 
-    conn = sqlite3.connect(DB_NAME)
+    conn = _open_db()
     row = conn.execute("SELECT id FROM requisitions WHERE id = ?", (req_id,)).fetchone()
     if not row:
         conn.close()
@@ -3795,11 +3912,23 @@ REPORT_PAGE = """
     * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
     html, body { margin: 0 !important; padding: 0 !important; background: #fff !important; }
     .pad-bg { display: block; position: fixed; left: 0; top: 0; width: 210mm; height: 297mm; z-index: -1; }
-    .pad-bg img { width: 100%; height: 100%; display: block; }
-    .pad-top { height: 60mm; }
-    .pad-bot { height: 34mm; }
-    table.pad-wrap { width: 210mm; }
-    table.pad-wrap > tbody > tr > td { padding: 0 15mm !important; }
+    .pad-bg img { width: 210mm; height: 297mm; display: block; object-fit: fill; }
+    .pad-top { height: 58mm; }
+    .pad-bot { height: 32mm; }
+    table.pad-wrap { width: 210mm; table-layout: fixed; }
+    table.pad-wrap > tbody > tr > td { padding: 0 16mm !important; box-sizing: border-box; width: 210mm; }
+    html, body { width: 210mm !important; }
+    .print-container, .sheet { width: 100% !important; max-width: none !important; margin: 0 !important; box-sizing: border-box; }
+    .print-container, .sheet { font-size: 90%; }
+    h3, .report-title, .rtitle, .signature-box, .sign, .foot, .footer { page-break-inside: avoid; break-inside: avoid; }
+    h3 { page-break-after: avoid; break-after: avoid; }
+    tr, .card { page-break-inside: avoid; break-inside: avoid; }
+    table thead { display: table-header-group; }
+    .sign { margin-top: 28px !important; }
+    .signature-box { margin-top: 28px !important; }
+    .foot { margin-top: 14px !important; }
+    .footer { margin-top: 24px !important; }
+    .info-table td, .info-table th { padding: 8px 12px !important; font-size: 13.5px !important; }
     .print-container .header .company-title, .sheet .head .company { display: none; }
   }
 </style></head>
@@ -3864,7 +3993,7 @@ def report_view(kind):
 
     st = load_settings()
     cur = str(st.get('currency_symbol', '৳'))
-    conn = sqlite3.connect(DB_NAME)
+    conn = _open_db()
     conn.row_factory = sqlite3.Row
     cards, sections, use_month = [], [], True
     title = meta[kind][1]
@@ -4114,7 +4243,7 @@ def build_access_page():
     perms = load_perms()
     counts = {r: 0 for r in PERM_ROLES}
     try:
-        c = sqlite3.connect(DB_NAME)
+        c = _open_db()
         for r, n in c.execute("SELECT role, COUNT(*) FROM app_users GROUP BY role").fetchall():
             if r in counts:
                 counts[r] = n
@@ -4180,7 +4309,7 @@ def build_access_page():
 def access_control_save():
     if not is_owner():
         return redirect(url_for('login'))
-    conn = sqlite3.connect(DB_NAME)
+    conn = _open_db()
     for r in PERM_ROLES:
         for m, _ic, _ti, _de, acts in PERM_MODULES:
             for a, _lb in acts:
@@ -4197,7 +4326,7 @@ def access_control_save():
 def access_control_reset():
     if not is_owner():
         return redirect(url_for('login'))
-    conn = sqlite3.connect(DB_NAME)
+    conn = _open_db()
     conn.execute("DELETE FROM role_permissions")
     log_act(conn, "Access control permissions reset to defaults")
     conn.commit()
@@ -4231,7 +4360,7 @@ FM_CSS = '''<style>
 def build_fund_page():
     if not perm('fund', 'view'):
         return '<div class="panel"><h3>Access denied</h3><p>You do not have permission to open Fund Management.</p></div>'
-    conn = sqlite3.connect(DB_NAME)
+    conn = _open_db()
     conn.row_factory = sqlite3.Row
     balance = fund_balance(conn)
     month = bd_now().strftime('%Y-%m')
@@ -4305,7 +4434,7 @@ def fund_add():
         return redirect(url_for('dashboard', tab='settings', section='fund', success_msg='Error: Please enter a valid amount greater than 0.'))
     if not source:
         source = 'Fund received' if kind == 'in' else 'Expense'
-    conn = sqlite3.connect(DB_NAME)
+    conn = _open_db()
     fund_record(conn, kind, amount, source, note, entry_date)
     log_act(conn, "Fund %s: ৳%d (%s)" % ('received' if kind == 'in' else 'spent', amount, source))
     balance = fund_balance(conn)
