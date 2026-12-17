@@ -14,21 +14,14 @@ import html
 from datetime import datetime as _DT, timedelta as _TD, timezone as _TZ
 
 app = Flask(__name__)
-# Secrets now come ONLY from environment variables (Vercel > Settings > Environment Variables):
-#   SECRET_KEY, ADMIN_IDENTIFIER, ADMIN_PASSWORD
-# Local testing: set them in your shell or run with FLASK_DEBUG=1 (insecure dev defaults, local only).
-_DEV = os.environ.get('FLASK_DEBUG') == '1'
-app.secret_key = os.environ.get('SECRET_KEY') or ('dev-only-secret-key' if _DEV else None)
-if not app.secret_key:
-    raise RuntimeError('SECRET_KEY environment variable is not set')
+# NOTE: Production-e environment variable diye set korben (SECRET_KEY, ADMIN_IDENTIFIER, ADMIN_PASSWORD)
+app.secret_key = os.environ.get('SECRET_KEY', 'opsnexus_secret_key')
 # Stay logged in for 12 hours (refreshed on every click) so the session does not drop while working
 app.config['PERMANENT_SESSION_LIFETIME'] = _TD(hours=12)
 app.config['SESSION_COOKIE_SAMESITE'] = 'Lax'
 
-ADMIN_IDENTIFIER = os.environ.get('ADMIN_IDENTIFIER') or ''
-ADMIN_PASSWORD = os.environ.get('ADMIN_PASSWORD') or ''
-if not (ADMIN_IDENTIFIER and ADMIN_PASSWORD):
-    print('WARNING: ADMIN_IDENTIFIER / ADMIN_PASSWORD env vars not set - Super Admin login disabled')
+ADMIN_IDENTIFIER = os.environ.get('ADMIN_IDENTIFIER', "tanvir.hassan7242@gmail.com")
+ADMIN_PASSWORD = os.environ.get('ADMIN_PASSWORD', "T@nv1r#2022")
 
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
 DB_NAME = os.path.join(APP_DIR, 'fu_infotech.db')
@@ -36,81 +29,6 @@ if os.environ.get('VERCEL') == '1':
     DB_NAME = os.path.join(tempfile.gettempdir(), 'fu_infotech.db')
     if not os.path.exists(DB_NAME):
         shutil.copy2(os.path.join(APP_DIR, 'fu_infotech.db'), DB_NAME)
-
-# ---------------- Database connection (SQLite default, Turso optional) ----------------
-# Set TURSO_DATABASE_URL + TURSO_AUTH_TOKEN (Vercel env vars) to keep data permanently.
-# Without them the app behaves exactly as before (plain SQLite file).
-_TURSO_URL = os.environ.get('TURSO_DATABASE_URL') or ''
-_TURSO_TOKEN = os.environ.get('TURSO_AUTH_TOKEN') or ''
-
-
-class _TRow(object):
-    """Minimal sqlite3.Row look-alike (index, name, keys, iteration)."""
-    def __init__(self, cols, vals):
-        self._cols, self._vals = list(cols), tuple(vals)
-    def __getitem__(self, k):
-        if isinstance(k, str):
-            for i, c in enumerate(self._cols):
-                if c.lower() == k.lower():
-                    return self._vals[i]
-            raise IndexError('No item with that key')
-        return self._vals[k]
-    def keys(self): return list(self._cols)
-    def __iter__(self): return iter(self._vals)
-    def __len__(self): return len(self._vals)
-
-
-class _TCur(object):
-    def __init__(self, cur, conn): self._c, self._conn = cur, conn
-    def _wrap(self, r):
-        if r is None or self._conn.row_factory is None: return r
-        cols = [d[0] for d in (self._c.description or [])]
-        return _TRow(cols, r)
-    def fetchone(self): return self._wrap(self._c.fetchone())
-    def fetchall(self): return [self._wrap(r) for r in self._c.fetchall()]
-    def __iter__(self): return iter(self.fetchall())
-    @property
-    def lastrowid(self): return self._c.lastrowid
-    @property
-    def rowcount(self): return self._c.rowcount
-    @property
-    def description(self): return self._c.description
-
-
-class _TConn(object):
-    def __init__(self, raw):
-        self._raw = raw; self.row_factory = None
-    def execute(self, sql, params=()): return _TCur(self._raw.execute(sql, params), self)
-    def executemany(self, sql, seq): return _TCur(self._raw.executemany(sql, seq), self)
-    def executescript(self, sql): return self._raw.executescript(sql)
-    def cursor(self): return _TCur(self._raw.cursor(), self)
-    def commit(self):
-        self._raw.commit()
-        try: self._raw.sync()
-        except Exception as e: print('Turso sync warning:', e)
-    def rollback(self): return self._raw.rollback()
-    def close(self):
-        try: self._raw.close()
-        except Exception: pass
-    def __enter__(self): return self
-    def __exit__(self, *a):
-        if a[0] is None: self.commit()
-        else: self.rollback()
-        return False
-
-
-def _open_db():
-    if _TURSO_URL and _TURSO_TOKEN:
-        try:
-            libsql = __import__('libsql')
-            raw = libsql.connect(DB_NAME, sync_url=_TURSO_URL, auth_token=_TURSO_TOKEN)
-            try: raw.sync()
-            except Exception as e: print('Turso initial sync warning:', e)
-            return _TConn(raw)
-        except Exception as e:
-            print('Turso unavailable, falling back to local SQLite:', e)
-    return sqlite3.connect(DB_NAME)
-
 DATE_RE = re.compile(r'^\d{4}-\d{2}-\d{2}$')
 
 
@@ -236,7 +154,7 @@ def column_exists(cursor, table, column):
 
 
 def init_db():
-    conn = _open_db()
+    conn = sqlite3.connect(DB_NAME)
     cursor = conn.cursor()
     cursor.execute('''
         CREATE TABLE IF NOT EXISTS employees (
@@ -284,7 +202,9 @@ def init_db():
             status TEXT NOT NULL DEFAULT 'Active',
             created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
             approved_by TEXT,
-            approved_at DATETIME
+            approved_at DATETIME,
+            daily_limit INTEGER NOT NULL DEFAULT 5,
+            daily_used INTEGER NOT NULL DEFAULT 0
         )
     ''')
     schema_row = cursor.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name='app_users'").fetchone()
@@ -312,6 +232,10 @@ def init_db():
         cursor.execute("ALTER TABLE app_users ADD COLUMN approved_by TEXT")
     if not column_exists(cursor, 'app_users', 'approved_at'):
         cursor.execute("ALTER TABLE app_users ADD COLUMN approved_at DATETIME")
+    if not column_exists(cursor, 'app_users', 'daily_limit'):
+        cursor.execute("ALTER TABLE app_users ADD COLUMN daily_limit INTEGER NOT NULL DEFAULT 5")
+    if not column_exists(cursor, 'app_users', 'daily_used'):
+        cursor.execute("ALTER TABLE app_users ADD COLUMN daily_used INTEGER NOT NULL DEFAULT 0")
     cursor.execute('''
         CREATE TABLE IF NOT EXISTS activity_logs (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -385,14 +309,14 @@ def init_db():
 init_db()
 DEFAULT_SETTINGS={'company_name':'OpsNexus','currency_symbol':'৳','date_format':'DD-MM-YYYY','rows_per_page':'10','active_operators':['GP','Robi','Banglalink','Airtel','Teletalk'],'operator_prefixes':{'GP':'017,013','Robi':'018','Banglalink':'019,014','Airtel':'016','Teletalk':'015'},'default_balance':'0','min_balance':'0','max_balance':'100000','low_balance_limit':'100','designations':'Executive, Manager, Officer, Staff','allow_duplicate_phone':False,'default_member_status':'active','requisition_types':'Phone Bill Increase, Accessories, Others','reject_remark_required':True,'max_requisition_amount':'50000','approval_roles':['Admin','HR'],'otp_expiry':'5','session_timeout':'30','wrong_login_limit':'5','otp_login_enabled':True,'notifications_enabled':True,'requisition_notifications':True,'low_balance_notifications':True,'log_retention_days':'90','print_header':'Official Company Report','print_footer':'System Generated Report','show_prepared_by':True,'show_approved_by':True,'theme_mode':'light','admin_password':''}
 def load_settings():
- c=_open_db(); c.execute('CREATE TABLE IF NOT EXISTS app_settings(key TEXT PRIMARY KEY,value TEXT NOT NULL)')
+ c=sqlite3.connect(DB_NAME); c.execute('CREATE TABLE IF NOT EXISTS app_settings(key TEXT PRIMARY KEY,value TEXT NOT NULL)')
  rows=c.execute('SELECT key,value FROM app_settings').fetchall(); c.close(); d=dict(DEFAULT_SETTINGS)
  for k,v in rows:
   try:d[k]=json.loads(v)
   except (ValueError,TypeError):d[k]=v
  return d
 def save_settings(d):
- c=_open_db(); c.execute('CREATE TABLE IF NOT EXISTS app_settings(key TEXT PRIMARY KEY,value TEXT NOT NULL)')
+ c=sqlite3.connect(DB_NAME); c.execute('CREATE TABLE IF NOT EXISTS app_settings(key TEXT PRIMARY KEY,value TEXT NOT NULL)')
  for k,v in d.items(): c.execute('INSERT INTO app_settings VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value',(k,json.dumps(v,ensure_ascii=False)))
  c.commit(); c.close()
 otp_storage = {}
@@ -464,7 +388,7 @@ def load_perms():
             for a, _lb in acts:
                 perms[(r, m, a)] = r[0] in _PERM_DEFAULT.get((m, a), '')
     try:
-        c = _open_db()
+        c = sqlite3.connect(DB_NAME)
         for r, m, a, v in c.execute("SELECT role,module,action,allowed FROM role_permissions").fetchall():
             if (r, m, a) in perms:
                 perms[(r, m, a)] = bool(v)
@@ -482,7 +406,19 @@ def perm(module, action='view'):
         return False
     if is_owner():
         return True
-    return bool(load_perms().get((session.get('role'), module, action), False))
+    p = load_perms()
+    role = session.get('role')
+    # Any action (add / edit / delete / approve) only works when the role can also VIEW that module.
+    if action != 'view' and not p.get((role, module, 'view'), False):
+        return False
+    return bool(p.get((role, module, action), False))
+
+
+def _deny():
+    """Used when a permission check fails: back to login if not logged in, otherwise to the dashboard with a clear popup."""
+    if not session.get('logged_in'):
+        return redirect(url_for('login'))
+    return redirect(url_for('dashboard', tab='overview', denied='1'))
 
 
 # ------------------------------ Fund ledger -------------------------------
@@ -513,23 +449,12 @@ def _session_guard():
     if not session.get('logged_in') or request.endpoint in _GUARD_SKIP:
         return None
     session.permanent = True   # sliding 12h session
-    # Idle timeout from Settings > Security (minutes). 0 / blank / invalid = off.
-    try:
-        _mins = int(str(load_settings().get('session_timeout') or 0).strip() or 0)
-    except Exception:
-        _mins = 0
-    _now = int(_DT.now(_TZ.utc).timestamp())
-    _last = session.get('last_seen')
-    if _mins > 0 and _last and (_now - int(_last)) > _mins * 60:
-        session.clear()
-        return redirect(url_for('login'))
-    session['last_seen'] = _now
     if is_owner():
         session['actor_key'] = 'owner'
         return None
     row = None
     try:
-        c = _open_db()
+        c = sqlite3.connect(DB_NAME)
         c.row_factory = sqlite3.Row
         if session.get('db_id'):
             row = c.execute("SELECT id,role,status FROM app_users WHERE id=?", (session['db_id'],)).fetchone()
@@ -680,18 +605,28 @@ def _build_theme_css():
     return '<style id="themeCss">' + '\n'.join(out) + '</style>'
 
 THEME_CSS = _build_theme_css()
+_D3_DARK = ','.join('[data-theme="%s"]' % k for k, t in THEMES.items() if t['dark'])
+D3_CSS = '<style id="d3Css">\n.d3-page{--d-acc:var(--t-accent,#2563eb);--d-hov:var(--t-hover,#1d4ed8);--d-surf:var(--t-surface,#fff);--d-surf2:var(--t-surface2,#f8fafc);--d-bord:var(--t-border,#e2e8f0);--d-text:var(--t-text,#1e293b);--d-text2:var(--t-text2,#475569);--d-muted:var(--t-muted,#64748b);--d-soft:var(--t-soft,#eff6ff);--d-head:var(--t-head,#1e293b);--d-on:var(--t-onaccent,#fff);\n--d-edge:color-mix(in srgb,var(--d-bord) 70%,#000);--d-glow:color-mix(in srgb,var(--d-acc) 50%,transparent);--d-hi:rgba(255,255,255,.9);--d-sh:rgba(15,23,42,.24);color:var(--d-text)}\nhtml:is(__DARK__) .d3-page{--d-hi:rgba(255,255,255,.09);--d-sh:rgba(0,0,0,.65);--d-edge:color-mix(in srgb,var(--d-bord) 50%,#000)}\n\n/* ---------- hero banner ---------- */\n.d3-hero{position:relative;overflow:hidden;border-radius:18px;padding:24px 28px;margin-bottom:24px;color:#fff;\nbackground:linear-gradient(135deg,var(--d-head),color-mix(in srgb,var(--d-acc) 40%,var(--d-head)) 62%,color-mix(in srgb,var(--d-acc) 68%,var(--d-head)));\nborder:1px solid color-mix(in srgb,var(--d-acc) 45%,transparent);\nbox-shadow:inset 0 1px 0 rgba(255,255,255,.2),0 7px 0 -1px color-mix(in srgb,var(--d-head) 65%,#000),0 28px 40px -22px var(--d-sh)}\n.d3-hero::before{content:"";position:absolute;inset:0;background-image:linear-gradient(rgba(255,255,255,.08) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.08) 1px,transparent 1px);background-size:34px 34px;-webkit-mask-image:linear-gradient(90deg,transparent,#000 78%);mask-image:linear-gradient(90deg,transparent,#000 78%);animation:d3Grid 22s linear infinite}\n.d3-hero::after{content:"";position:absolute;right:-70px;top:-90px;width:270px;height:270px;border-radius:50%;background:radial-gradient(circle,color-mix(in srgb,var(--d-acc) 70%,#fff) 0,transparent 68%);opacity:.5;animation:d3Pulse 5s ease-in-out infinite}\n.d3-hero-in{position:relative;z-index:1;display:flex;align-items:center;gap:18px;flex-wrap:wrap;perspective:600px}\n.d3-ico{width:58px;height:58px;border-radius:17px;display:flex;align-items:center;justify-content:center;font-size:29px;flex:none;\nbackground:linear-gradient(145deg,rgba(255,255,255,.28),rgba(255,255,255,.06));border:1px solid rgba(255,255,255,.4);\nbox-shadow:0 6px 0 rgba(0,0,0,.35),0 0 26px var(--d-glow),inset 0 1px 0 rgba(255,255,255,.45);transform:rotateX(12deg) rotateY(-14deg);animation:d3Float 4s ease-in-out infinite}\nhtml .d3-hero h2{margin:0;font-size:23px;color:#fff!important;letter-spacing:.3px;text-shadow:0 2px 0 rgba(0,0,0,.25)}\nhtml .d3-hero p{margin:5px 0 0;font-size:13px;color:rgba(255,255,255,.78)!important;max-width:640px;line-height:1.5}\nhtml .d3-hero p b{color:#fff}\n.d3-badge{margin-left:auto;display:flex;align-items:center;gap:8px;font-size:11.5px;font-weight:800;letter-spacing:1px;text-transform:uppercase;color:#fff;background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.38);padding:7px 14px;border-radius:20px;box-shadow:0 3px 0 rgba(0,0,0,.28),inset 0 1px 0 rgba(255,255,255,.3)}\n.d3-badge i{width:8px;height:8px;border-radius:50%;background:#4ade80;box-shadow:0 0 10px #4ade80;animation:d3Blink 1.4s infinite}\n\n/* ---------- 3D slabs (cards / panels) ---------- */\nhtml .d3-page :is(.d3-card,.panel,.users-card,.settings-form,.metric-card,.report-folder){\nbackground:linear-gradient(165deg,var(--d-surf),var(--d-surf2))!important;border:1px solid var(--d-bord)!important;border-radius:16px!important;color:var(--d-text);\nbox-shadow:inset 0 1px 0 var(--d-hi),0 5px 0 var(--d-edge),0 26px 34px -20px var(--d-sh)!important}\nhtml .d3-page :is(.metric-card,.report-folder){transition:transform .2s ease,box-shadow .25s ease}\nhtml .d3-page .metric-card:hover{transform:translateY(-3px)}\n.d3-tilt{animation-fill-mode:backwards!important;transform-style:preserve-3d;transition:transform .16s ease-out,box-shadow .25s ease;will-change:transform}\n.d3-tilt .rf-icon,.d3-tilt .ac-mico,.d3-tilt .ac-ring{transform:translateZ(26px)}\nhtml .d3-page .report-folder:hover{box-shadow:inset 0 1px 0 var(--d-hi),0 8px 0 var(--d-edge),0 34px 40px -20px var(--d-sh),0 0 0 2px var(--d-glow)!important}\nhtml .d3-page .rf-icon{filter:drop-shadow(0 8px 6px var(--d-sh))}\nhtml .d3-page .rf-num{box-shadow:0 3px 0 rgba(0,0,0,.28)}\nhtml .d3-page :is(.metric-icon){box-shadow:0 4px 0 rgba(0,0,0,.18),inset 0 1px 0 rgba(255,255,255,.5)}\n\n/* ---------- toolbars ---------- */\nhtml .d3-page :is(.d3-toolbar,.users-toolbar){display:flex;justify-content:flex-end;align-items:center;gap:10px;padding:12px 18px!important;margin-bottom:24px!important;border-radius:16px!important;\nbackground:linear-gradient(165deg,var(--d-surf),var(--d-surf2))!important;border:1px solid var(--d-bord);box-shadow:inset 0 1px 0 var(--d-hi),0 5px 0 var(--d-edge),0 22px 30px -20px var(--d-sh)}\n.d3-toolbar>div{display:flex;gap:10px;align-items:center;flex-wrap:wrap}\n\n/* ---------- 3D buttons ---------- */\nhtml .d3-page :is(button:not([style*="background"]),.d3-toolbar a,.d3-toolbar button):not(.user-dots):not(.dropbtn):not(.user-modal-close):not(.ac-all):not(.ac-reset):not(.user-menu button):not(.user-cancel-btn){\nbackground:linear-gradient(180deg,color-mix(in srgb,var(--d-acc) 82%,#fff),var(--d-acc))!important;color:var(--d-on)!important;border:0;border-radius:10px;\nbox-shadow:0 4px 0 var(--d-hov),0 12px 18px -8px var(--d-glow);transition:transform .12s ease,box-shadow .12s ease,filter .15s}\nhtml .d3-page :is(button:not([style*="background"]),.d3-toolbar a,.d3-toolbar button):not(.user-dots):not(.dropbtn):not(.user-modal-close):not(.ac-all):not(.ac-reset):not(.user-menu button):not(.user-cancel-btn):hover{filter:brightness(1.07);transform:translateY(-1px)}\nhtml .d3-page :is(button:not([style*="background"]),.d3-toolbar a,.d3-toolbar button):not(.user-dots):not(.dropbtn):not(.user-modal-close):not(.ac-all):not(.ac-reset):not(.user-menu button):not(.user-cancel-btn):active{transform:translateY(3px);box-shadow:0 1px 0 var(--d-hov)}\nhtml .d3-page .btn-danger{background:linear-gradient(180deg,#f87171,#dc2626)!important;color:#fff!important;box-shadow:0 4px 0 #991b1b,0 12px 18px -8px rgba(220,38,38,.5)}\nhtml .d3-page :is(.user-cancel-btn){background:linear-gradient(180deg,var(--d-surf),var(--d-surf2))!important;color:var(--d-text2)!important;box-shadow:0 4px 0 var(--d-edge);border:1px solid var(--d-bord)!important;border-radius:10px}\nhtml .d3-page :is(.dropbtn,.user-dots){border-radius:9px;box-shadow:0 3px 0 var(--d-edge)}\nhtml .d3-page :is(.dropbtn,.user-dots):active{transform:translateY(2px);box-shadow:0 1px 0 var(--d-edge)}\n\n/* ---------- 3D table rows ---------- */\nhtml .d3-page table{border-collapse:separate!important;border-spacing:0 10px!important}\nhtml .d3-page thead th{background:linear-gradient(180deg,var(--d-surf),var(--d-surf2))!important;color:var(--d-text2)!important;border:1px solid var(--d-bord)!important;border-left:0!important;border-right:0!important;box-shadow:0 3px 0 var(--d-edge);text-transform:uppercase;font-size:11.5px;letter-spacing:.6px}\nhtml .d3-page thead th:first-child{border-left:1px solid var(--d-bord)!important;border-radius:12px 0 0 12px}\nhtml .d3-page thead th:last-child{border-right:1px solid var(--d-bord)!important;border-radius:0 12px 12px 0}\nhtml .d3-page tbody td{background:var(--d-surf)!important;border:0!important;border-top:1px solid var(--d-bord)!important;border-bottom:1px solid var(--d-bord)!important;box-shadow:0 4px 0 var(--d-edge);transition:background .15s}\nhtml .d3-page tbody td:first-child{border-left:1px solid var(--d-bord)!important;border-radius:12px 0 0 12px}\nhtml .d3-page tbody td:last-child{border-right:1px solid var(--d-bord)!important;border-radius:0 12px 12px 0}\nhtml .d3-page tbody tr{transition:transform .15s ease}\nhtml .d3-page tbody tr:hover{transform:translateY(-2px)}\nhtml .d3-page tbody tr:hover td{background:var(--d-soft)!important}\n\n/* ---------- inputs / settings ---------- */\nhtml .d3-page :is(input:not([type=checkbox]):not([type=radio]),select,textarea){border-radius:10px;box-shadow:inset 0 2px 4px rgba(0,0,0,.12),0 1px 0 var(--d-hi)}\nhtml .d3-page .settings-form h3{padding-bottom:12px;border-bottom:2px solid var(--d-bord)}\nhtml .d3-page .settings-extra a{display:inline-block;padding:8px 14px;border-radius:10px;font-weight:700;text-decoration:none;color:var(--d-acc);background:linear-gradient(180deg,var(--d-surf),var(--d-surf2));border:1px solid var(--d-bord);box-shadow:0 3px 0 var(--d-edge);margin:0 6px 6px 0}\nhtml .d3-page .settings-extra a:active{transform:translateY(2px);box-shadow:0 1px 0 var(--d-edge)}\n\n\n/* ---------- modals / popups / forms : 3D layers ---------- */\nhtml .d3-page :is(#editBalanceModal,#addReqModal,#editReqModal)>div,html .d3-page .user-modal,html .d3-page #addMemberModal,html .d3-page .filter-dropdown-box{\nbackground:linear-gradient(165deg,var(--d-surf),var(--d-surf2))!important;border:1px solid var(--d-bord)!important;border-radius:20px!important;\nbox-shadow:inset 0 1px 0 var(--d-hi),0 8px 0 var(--d-edge),0 44px 60px -22px rgba(0,0,0,.6)!important}\nhtml .d3-page :is(#editBalanceModal,#addReqModal,#editReqModal)>div,html .d3-page .user-modal{animation:d3ModalIn .38s cubic-bezier(.2,.9,.3,1.15) backwards;transform-origin:50% 100%}\nhtml .d3-page :is(#editBalanceModal,#addReqModal,#editReqModal,.user-modal-backdrop){backdrop-filter:blur(5px);-webkit-backdrop-filter:blur(5px)}\nhtml .d3-page #addMemberModal{border-radius:16px!important;box-shadow:inset 0 1px 0 var(--d-hi),0 5px 0 var(--d-edge),0 26px 34px -20px var(--d-sh)!important}\nhtml .d3-page .user-modal-head{background:linear-gradient(180deg,var(--d-surf2),transparent);border-bottom:2px solid var(--d-bord)!important}\nhtml .d3-page :is(#editBalanceModal,#addReqModal,#editReqModal)>div h3{padding-bottom:10px;border-bottom:2px solid var(--d-bord)}\nhtml .d3-page :is(.dropdown-content,.user-menu){border-radius:12px!important;box-shadow:0 4px 0 var(--d-edge),0 22px 30px -10px var(--d-sh)!important}\nhtml .d3-page :is(button,a)[style*="background"]:not(.user-dots):not(.dropbtn):not(.ac-all):not(.ac-reset):not(.user-menu button):not(.d3-toolbar *):not(.user-modal-close){border-radius:10px;box-shadow:0 4px 0 rgba(0,0,0,.3),0 12px 16px -8px rgba(0,0,0,.35);transition:transform .12s,box-shadow .12s,filter .15s}\nhtml .d3-page :is(button,a)[style*="background"]:not(.user-dots):not(.dropbtn):not(.ac-all):not(.ac-reset):not(.user-menu button):not(.d3-toolbar *):not(.user-modal-close):hover{filter:brightness(1.08);transform:translateY(-1px)}\nhtml .d3-page :is(button,a)[style*="background"]:not(.user-dots):not(.dropbtn):not(.ac-all):not(.ac-reset):not(.user-menu button):not(.d3-toolbar *):not(.user-modal-close):active{transform:translateY(3px);box-shadow:0 1px 0 rgba(0,0,0,.3)}\nhtml .d3-page .badge{box-shadow:0 2px 0 rgba(0,0,0,.18);border-radius:20px}\n/* SweetAlert popups (they live outside the page, so they read the theme variables directly) */\nhtml .swal2-popup{background:linear-gradient(165deg,var(--t-surface,#fff),var(--t-surface2,#f8fafc))!important;border:1px solid var(--t-border,#e2e8f0)!important;border-radius:22px!important;\nbox-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 8px 0 color-mix(in srgb,var(--t-border,#cbd5e1) 65%,#000),0 44px 60px -22px rgba(0,0,0,.6)!important;animation:d3ModalIn .38s cubic-bezier(.2,.9,.3,1.15) backwards}\nhtml .swal2-styled{border-radius:10px!important;box-shadow:0 4px 0 rgba(0,0,0,.3)!important;transition:transform .12s,box-shadow .12s!important}\nhtml .swal2-styled:active{transform:translateY(3px)!important;box-shadow:0 1px 0 rgba(0,0,0,.3)!important}\n@keyframes d3ModalIn{from{opacity:0;transform:perspective(900px) rotateX(16deg) translateY(34px) scale(.93)}to{opacity:1;transform:none}}\n\n@keyframes d3Grid{to{background-position:34px 34px,34px 34px}}\n@keyframes d3Pulse{50%{transform:scale(1.16);opacity:.32}}\n@keyframes d3Float{50%{transform:rotateX(12deg) rotateY(-14deg) translateY(-5px)}}\n@keyframes d3Blink{50%{opacity:.25}}\n@media (prefers-reduced-motion:reduce){.d3-page *,.d3-page *::before,.d3-page *::after{animation:none!important;transition:none!important}}\n@media(max-width:600px){.d3-hero{padding:18px}.d3-badge{margin-left:0}}\n</style>'.replace('__DARK__', _D3_DARK)
+D3_JS = "<script>(function(){\nif(window.__d3tilt)return;window.__d3tilt=1;\nvar mq=function(q){return window.matchMedia&&window.matchMedia(q).matches};\nif(mq('(prefers-reduced-motion:reduce)')||mq('(hover:none)'))return;\ndocument.addEventListener('mousemove',function(e){\n  var el=e.target.closest?e.target.closest('.d3-tilt'):null; if(!el)return;\n  var r=el.getBoundingClientRect(),x=(e.clientX-r.left)/r.width-.5,y=(e.clientY-r.top)/r.height-.5;\n  el.style.transform='perspective(900px) rotateX('+(-y*6).toFixed(2)+'deg) rotateY('+(x*8).toFixed(2)+'deg) translateY(-4px)';\n},{passive:true});\ndocument.addEventListener('mouseout',function(e){\n  var el=e.target.closest?e.target.closest('.d3-tilt'):null;\n  if(el&&!el.contains(e.relatedTarget))el.style.transform='';\n});\n})();</script>"
+
+
+def d3_hero(icon, title, desc, badge='', dot=False):
+    """3D hero banner used on top of Members / User Profile / Settings / Reports / Access Control."""
+    b = ('<div class="d3-badge">' + ('<i></i>' if dot else '') + esc(badge) + '</div>') if badge else ''
+    return ('<div class="d3-hero"><div class="d3-hero-in"><div class="d3-ico">' + icon + '</div>'
+            '<div><h2>' + esc(title) + '</h2><p>' + desc + '</p></div>' + b + '</div></div>')
 
 def build_theme_head(key):
     t = THEMES.get(key, THEMES['default'])
     js = '<script>if(window.Chart){Chart.defaults.color="%s";Chart.defaults.borderColor="%s";}</script>' % (
         t['text2'] if key != 'default' else '#666666', t['border'] if key != 'default' else 'rgba(0,0,0,0.1)')
-    return THEME_CSS + js
+    return THEME_CSS + D3_CSS + js + D3_JS
 
 def get_user_theme(user_key):
     if not user_key:
         return 'default'
     try:
-        c = _open_db()
+        c = sqlite3.connect(DB_NAME)
         c.execute('CREATE TABLE IF NOT EXISTS user_themes(user_key TEXT PRIMARY KEY, theme TEXT NOT NULL)')
         row = c.execute('SELECT theme FROM user_themes WHERE user_key=?', (str(user_key).strip().lower(),)).fetchone()
         c.close()
@@ -700,7 +635,7 @@ def get_user_theme(user_key):
     return row[0] if row and row[0] in THEMES else 'default'
 
 def set_user_theme(user_key, theme):
-    c = _open_db()
+    c = sqlite3.connect(DB_NAME)
     c.execute('CREATE TABLE IF NOT EXISTS user_themes(user_key TEXT PRIMARY KEY, theme TEXT NOT NULL)')
     c.execute('INSERT INTO user_themes(user_key,theme) VALUES(?,?) ON CONFLICT(user_key) DO UPDATE SET theme=excluded.theme',
               (str(user_key).strip().lower(), theme))
@@ -1164,14 +1099,14 @@ def login():
                 session['user_id'] = 'ADMIN-7242'
                 session['profile_pic'] = ''
                 
-                conn = _open_db()
+                conn = sqlite3.connect(DB_NAME)
                 log_act(conn, "HR (Owner, full access) logged in directly with password")
                 conn.commit()
                 conn.close()
                 return redirect(url_for('dashboard'))
             else:
                 # Accounts created by an administrator use direct ID/email + password login.
-                user_conn = _open_db()
+                user_conn = sqlite3.connect(DB_NAME)
                 user_conn.row_factory = sqlite3.Row
                 account = user_conn.execute(
                     "SELECT * FROM app_users WHERE (user_id=? COLLATE NOCASE OR email=? COLLATE NOCASE) AND status='Active'",
@@ -1187,7 +1122,7 @@ def login():
                     session['db_id'] = account['id']
                     session['actor_key'] = 'U%d' % account['id']
                     session['profile_pic'] = ''
-                    log_conn = _open_db()
+                    log_conn = sqlite3.connect(DB_NAME)
                     log_act(log_conn, f"{account['role']} account {account['user_id']} logged in")
                     log_conn.commit()
                     log_conn.close()
@@ -1196,7 +1131,7 @@ def login():
                 if identifier.lower() == ADMIN_IDENTIFIER.lower():
                     error = "Incorrect password. Please try again."
                 else:
-                    chk_conn = _open_db()
+                    chk_conn = sqlite3.connect(DB_NAME)
                     chk_conn.row_factory = sqlite3.Row
                     any_acc = chk_conn.execute(
                         "SELECT password_hash,status FROM app_users WHERE user_id=? COLLATE NOCASE OR email=? COLLATE NOCASE",
@@ -1263,7 +1198,7 @@ def verify_otp():
                 
             session['profile_pic'] = ''
             
-            conn = _open_db()
+            conn = sqlite3.connect(DB_NAME)
             log_act(conn, f"User logged in as {session['role']}")
             conn.commit()
             conn.close()
@@ -1348,7 +1283,7 @@ def password_ok(pw):
 
 
 def _db():
-    conn = _open_db()
+    conn = sqlite3.connect(DB_NAME)
     conn.row_factory = sqlite3.Row
     return conn
 
@@ -1863,6 +1798,21 @@ def dashboard():
     tab = request.args.get('tab', 'overview')
     theme_key = get_user_theme(session.get('user') or session.get('user_id'))
 
+    # Set daily usage info in session for the logged-in user
+    conn = sqlite3.connect(DB_NAME)
+    conn.row_factory = sqlite3.Row
+    user_row = conn.execute(
+        "SELECT daily_used, daily_limit FROM app_users WHERE user_id=? AND status='Active'",
+        (user_id,)
+    ).fetchone()
+    if user_row:
+        session['daily_used'] = user_row['daily_used']
+        session['daily_limit'] = user_row['daily_limit']
+    else:
+        session['daily_used'] = 0
+        session['daily_limit'] = 5
+    conn.close()
+
     # Escaped versions for safe HTML output
     name_e = esc(name)
     user_id_e = esc(user_id)
@@ -1876,7 +1826,7 @@ def dashboard():
     from_date = safe_date(request.args.get('from_date', ''))
     to_date = safe_date(request.args.get('to_date', ''))
     
-    conn = _open_db()
+    conn = sqlite3.connect(DB_NAME)
     conn.row_factory = sqlite3.Row
     
     show_no_data_popup = False
@@ -1986,12 +1936,29 @@ def dashboard():
         </script>
         """
 
+    if request.args.get('denied') and not popup_action_js:
+        popup_action_js = """
+        <script>
+            document.addEventListener('DOMContentLoaded', function() {
+                Swal.fire({icon: 'error', title: 'Access denied', text: 'You do not have permission to do that. Please ask the owner for access.', confirmButtonText: 'OK', confirmButtonColor: '#dc2626'});
+                const u = new URL(window.location); u.searchParams.delete('denied'); window.history.replaceState({}, '', u);
+            });
+        </script>
+        """
+
     content_area = ""
     _can_reports = perm('reports', 'view')
-    lnk_members = '/dashboard?tab=employees'
-    lnk_balance = '/report/balance_report' if _can_reports else '/dashboard?tab=employees'
-    lnk_used = '/report/mobile_bill' if _can_reports else '/dashboard?tab=employees'
-    lnk_reqs = '/dashboard?tab=requisitions'
+    _can_mem = perm('members', 'view')
+    _can_req = perm('requisitions', 'view')
+    lnk_members = '/dashboard?tab=employees' if _can_mem else '#'
+    lnk_balance = '/report/balance_report' if _can_reports else ('/dashboard?tab=employees' if _can_mem else '#')
+    lnk_used = '/report/mobile_bill' if _can_reports else ('/dashboard?tab=employees' if _can_mem else '#')
+    lnk_reqs = '/dashboard?tab=requisitions' if _can_req else '#'
+    # Overview numbers are hidden for roles that may not open that module (no data leak through the dashboard)
+    _v_emp = str(total_employees) if _can_mem else '—'
+    _v_bal = '৳' + str(total_balance) if _can_mem else '—'
+    _v_used = '৳' + str(total_used) if _can_mem else '—'
+    _v_req = str(total_requisitions) if _can_req else '—'
     _tab_perm = {'employees': ('members', 'view'), 'requisitions': ('requisitions', 'view'),
                  'users': ('users', 'view'), 'reports': ('reports', 'view')}
     _denied = tab in _tab_perm and not perm(*_tab_perm[tab])
@@ -2041,40 +2008,40 @@ def dashboard():
                 <div class="metric-icon" style="background: #eff6ff; color: #2563EB;">👥</div>
                 <div class="metric-info">
                     <h3>TOTAL MEMBERS</h3>
-                    <div class="val">''' + str(total_employees) + '''</div>
+                    <div class="val">''' + _v_emp + '''</div>
                 </div>
             </a>
             <a class="metric-card" href="'''+ lnk_balance +'''" title="Open details">
                 <div class="metric-icon" style="background: #dcfce7; color: #10b981;">💰</div>
                 <div class="metric-info">
                     <h3>TOTAL CURRENT BALANCE</h3>
-                    <div class="val" style="color: #10b981;">৳''' + str(total_balance) + '''</div>
+                    <div class="val" style="color: #10b981;">''' + _v_bal + '''</div>
                 </div>
             </a>
             <a class="metric-card" href="'''+ lnk_used +'''" title="Open details">
                 <div class="metric-icon" style="background: #eff6ff; color: #2563EB;">⚡</div>
                 <div class="metric-info">
                     <h3>TOTAL USED / RECHARGED</h3>
-                    <div class="val" style="color: #2563EB;">৳''' + str(total_used) + '''</div>
+                    <div class="val" style="color: #2563EB;">''' + _v_used + '''</div>
                 </div>
             </a>
             <a class="metric-card" href="'''+ lnk_reqs +'''" title="Open details">
                 <div class="metric-icon" style="background: #fef3c7; color: #f59e0b;">📋</div>
                 <div class="metric-info">
                     <h3>OFFICE REQUISITIONS</h3>
-                    <div class="val" style="color: #f59e0b;">''' + str(total_requisitions) + '''</div>
+                    <div class="val" style="color: #f59e0b;">''' + _v_req + '''</div>
                 </div>
             </a>
         </div>
         
-        <div class="panel">
+        ''' + ('' if not _can_mem else '''<div class="panel">
             <h3 style="margin-top: 0; font-size: 16px; color: #1e293b;">📊 Financial Overview: Balance vs Used Amount</h3>
             <p style="color: #64748b; font-size: 13px; margin-bottom: 20px;">Comparison chart showing available balance versus total used/recharged amount across the system.</p>
             <div style="width: 100%; max-width: 650px; margin: auto;">
                 <canvas id="financeChart" height="130"></canvas>
             </div>
         </div>
-        ''' + chart_js
+        ''') + (chart_js if _can_mem else '')
         
     elif tab == 'employees':
         table_rows = ""
@@ -2336,7 +2303,7 @@ def dashboard():
         '''
 
         content_area = '''
-        <div style="background: #2563EB; padding: 12px 20px; border-radius: 8px; display: flex; justify-content: flex-end; align-items: center; margin-bottom: 25px; box-shadow: 0 2px 4px rgba(0,0,0,0.05);">
+        <div class="d3-toolbar">
             <div style="display: flex; gap: 10px; align-items: center;">
                 ''' + filter_button_html + '''
                 ''' + add_button_html + '''
@@ -2593,7 +2560,7 @@ def dashboard():
         # Office Requisition: "Total Cost Balance" + "Total Balance" (= money available in the fund). HR only.
         _hr_cards_r = ''
         if is_hr():
-            _fc = _open_db()
+            _fc = sqlite3.connect(DB_NAME)
             _fund_bal = fund_balance(_fc)
             _fc.close()
             _fund_col = '#10b981' if _fund_bal >= 0 else '#dc2626'
@@ -2626,7 +2593,7 @@ def dashboard():
         '''
 
         content_area = '''
-        <div style="background: #2563EB; padding: 12px 20px; border-radius: 8px; display: flex; justify-content: flex-end; align-items: center; margin-bottom: 25px; box-shadow: 0 2px 4px rgba(0,0,0,0.05);">
+        <div class="d3-toolbar">
             <div style="display: flex; gap: 10px; align-items: center;">
                 ''' + req_filter_button_html + '''
                 ''' + add_req_btn_html + '''
@@ -2665,20 +2632,21 @@ def dashboard():
         if not perm('users', 'view'):
             content_area = '<h2>Access denied</h2><p>You do not have permission to manage user accounts.</p>'
         else:
-            user_conn = _open_db()
+            user_conn = sqlite3.connect(DB_NAME)
             user_conn.row_factory = sqlite3.Row
             user_rows = user_conn.execute(
-                "SELECT id,full_name,user_id,email,role,status,created_at FROM app_users ORDER BY id DESC"
+                "SELECT id,full_name,user_id,email,role,status,created_at,daily_limit,daily_used FROM app_users ORDER BY id DESC"
             ).fetchall()
             user_conn.close()
             rows_html = ''
             for u in user_rows:
                 status = u['status']
                 status_style = 'background:#dcfce7;color:#15803d' if status == 'Active' else ('background:#fef3c7;color:#92400e' if status == 'Pending' else 'background:#fee2e2;color:#b91c1c')
+                daily_info = f'<div style="font-size:11px;color:#64748b">Limit: {u["daily_limit"]}, Used: {u["daily_used"]}</div>' if u["daily_limit"] else ''
                 rows_html += f'''<tr>
                   <td><b>{esc(u["full_name"])}</b></td><td>{esc(u["user_id"])}</td>
                   <td>{esc(u["email"] or "-")}</td><td>{esc('Super Admin' if ADMIN_IDENTIFIER.lower() in ((u["email"] or '').lower(), (u["user_id"] or '').lower()) else u["role"])}</td>
-                  <td><span style="display:inline-block;padding:4px 9px;border-radius:20px;{status_style};font-size:11px;font-weight:700">{esc(status)}</span></td>
+                  <td><span style="display:inline-block;padding:4px 9px;border-radius:20px;{status_style};font-size:11px;font-weight:700">{esc(status)}</span>{daily_info}</td>
                   <td>{esc(u["created_at"])}</td>
                   <td><div class="user-row-menu">
                     <button type="button" class="user-dots" onclick="toggleUserMenu({u['id']})" aria-label="User options">⋮</button>
@@ -2721,7 +2689,7 @@ def dashboard():
             .user-menu .reject-user-action{{color:#b91c1c}}
             @media(max-width:700px){{.users-grid{{grid-template-columns:1fr}}.users-card{{padding:12px}}}}
             </style>
-            <div class="users-toolbar">{'<button type="button" class="add-user-btn" onclick="openUserModal()">＋ Add New User</button>' if perm('users', 'add') else ''}</div>
+            <div class="users-toolbar">{'<button type="button" class="add-user-btn" onclick="openUserModal()">＋ Add New User</button>' if perm('users', 'add') else ''}{'&nbsp;|&nbsp;' + ('<button type="button" class="user-cancel-btn" onclick="resetMyUsage(); return false;">Reset My Usage</button>' if (session.get('role') == 'Admin' or is_owner()) and session.get('logged_in') else '')}</div>
             <div class="users-card">
               <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px">
                 <div><h2 style="margin:0;color:#1e293b;font-size:20px">👤 User Management</h2><p style="margin:4px 0 0;color:#64748b;font-size:13px">Accounts and approval status</p></div>
@@ -2786,12 +2754,42 @@ def dashboard():
               if(e.target.classList.contains('user-modal-backdrop')){{e.target.classList.remove('show');document.body.style.overflow='';}}
             }});
             document.addEventListener('keydown',function(e){{if(e.key==='Escape'){{closeUserModal();closeEditUser();}}}});
+            </script>
+            <script>
+            function openUserModal(){{document.getElementById('addUserModal').classList.add('show');document.body.style.overflow='hidden';}}
+            function closeUserModal(){{document.getElementById('addUserModal').classList.remove('show');document.body.style.overflow='';}}
+            function closeEditUser(){{document.getElementById('editUserModal').classList.remove('show');document.body.style.overflow='';}}
+            function openEditUser(id,button){{
+              document.getElementById('editUserId').value=id;
+              document.getElementById('editFullName').value=button.dataset.name;
+              document.getElementById('editLoginId').value=button.dataset.uid;
+              document.getElementById('editEmail').value=button.dataset.email;
+              document.getElementById('editRole').value=button.dataset.role;
+              document.getElementById('editUserModal').classList.add('show');
+              document.body.style.overflow='hidden';
+              document.querySelectorAll('.user-menu').forEach(m=>m.classList.remove('show'));
+            }}
+            function toggleUserMenu(id){{
+              const target=document.getElementById('userMenu'+id);
+              document.querySelectorAll('.user-menu').forEach(m=>{{if(m!==target)m.classList.remove('show');}});
+              target.classList.toggle('show');
+            }}
+            function resetMyUsage(){{ 
+              if(!confirm('Reset your daily usage counter to 0?')) return;
+              fetch('/reset_my_usage', {method: 'POST', credentials: 'same-origin'})
+                .then(r=>r.json())
+                .then(d=>{if(d.ok){Swal.fire({icon:'success',title:'Usage reset',text:'Your daily usage has been reset to 0.',confirmButtonColor:'#2563EB'}); 
+                  document.getElementById('dailyUsage').textContent = '0 / ' + (d.daily_limit||5);}
+                })
+                .catch(()=>Swal.fire({icon:'error',title:'Error',text:'Failed to reset usage.',confirmButtonColor:'#dc2626'}));
+            }}
+            document.addEventListener('keydown',function(e){{if(e.key==='Escape'){{closeUserModal();closeEditUser();}}}});
             </script>'''
     elif tab == 'recycle':
         if role != 'HR':
             content_area = '<div class="panel"><h3>Access denied</h3><p>Only HR can open the Recycle Bin.</p></div>'
         else:
-            rb_conn = _open_db()
+            rb_conn = sqlite3.connect(DB_NAME)
             rb_conn.row_factory = sqlite3.Row
             recycle_ensure(rb_conn)
             rb_rows = rb_conn.execute("SELECT * FROM recycle_bin ORDER BY id DESC").fetchall()
@@ -3001,7 +2999,7 @@ def dashboard():
             content_area = '<div class="panel"><h3>Access denied</h3></div>'
         else:
             cards = ''.join(
-                f'''<a class="report-folder" href="/report/{k}" style="animation-delay:{i*0.08}s">
+                f'''<a class="report-folder d3-tilt" href="/report/{k}" style="animation-delay:{i*0.08}s">
                     <div class="rf-icon">📁</div>
                     <div class="rf-num">{i}</div>
                     <div class="rf-emoji">{ic}</div>
@@ -3019,9 +3017,6 @@ def dashboard():
             .rf-desc{color:#64748b;font-size:13px;margin-top:6px;line-height:1.45}
             @keyframes rfIn{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:none}}
             </style>
-            <div style="display:flex;align-items:center;gap:10px"><span style="font-size:25px">📑</span><div>
-              <h2 style="margin:0;color:#1e293b">Reports</h2>
-              <p style="margin:3px 0 0;color:#64748b;font-size:13px">Open a folder to view a report. Every report can be printed on paper (A4).</p></div></div>
             <div class="report-grid">""" + cards + "</div>"
 
     elif tab == 'settings' and not (perm('settings', 'view') or perm('fund', 'view')):
@@ -3051,15 +3046,26 @@ def dashboard():
         .settings-extra{{margin-top:18px;font-size:13px}}
         @media(max-width:800px){{.settings-form{{padding:18px}}}}
         </style>
-        <div style="display:flex;align-items:center;gap:10px;margin-bottom:20px">
-            <span style="font-size:25px">⚙️</span><div><h2 style="margin:0;color:#1e293b">Settings</h2>
-            <p style="margin:3px 0 0;color:#64748b;font-size:13px">Manage your system preferences</p></div>
-        </div>
         <div class="settings-form">
             <h3>{esc(section[1])}</h3>
             <form method="POST" action="/save_settings?section={section[0]}">{fields}<button type="submit">Save Changes</button></form>
             <div class="settings-extra">{extra}</div>
         </div>'''
+
+    # ---- 3D page chrome: hero banner + theme-aware wrapper for Members / User Profile / Settings / Reports / Access ----
+    _D3_HERO = {
+        'employees': ('👥', 'All Members List', 'Member list, balance and recharge. Add members, update balances and print records.', 'Members'),
+        'requisitions': ('📋', 'Office Requisition', 'Submit new requisitions, then approve, reject or print them. Every request is tracked here.', 'Requisitions'),
+        'users': ('👤', 'User Profile', 'User accounts, roles and approvals. Create, edit and manage who can sign in.', 'Accounts'),
+        'reports': ('📑', 'Reports', 'Open a folder to view a report. Every report can be printed on paper (A4).', 'Print ready'),
+        'settings': ('⚙️', 'Settings', 'Manage your system preferences, backup and export.', 'System'),
+    }
+    if tab in ('employees', 'requisitions', 'users', 'reports', 'settings', 'access'):
+        _fund_view = tab == 'settings' and (request.args.get('section') == 'fund' or not perm('settings', 'view')) and perm('fund', 'view')
+        _blocked = ('Access denied' in content_area[:400]) and tab != 'access'
+        if tab in _D3_HERO and not _fund_view and not _blocked:
+            content_area = d3_hero(*_D3_HERO[tab]) + content_area
+        content_area = '<div class="d3-page d3-p-' + tab + '">' + content_area + '</div>'
 
     # ---- Sidebar: Users (opens two animated items) and Settings (+ Fund Management) ----
     users_nav_html = ''
@@ -3092,7 +3098,7 @@ def dashboard():
     notif_bell_html = HR_BELL_HTML if role == 'HR' else ''
     if role == 'HR':
         try:
-            _rc = _open_db()
+            _rc = sqlite3.connect(DB_NAME)
             recycle_ensure(_rc)
             _bin_count = _rc.execute("SELECT COUNT(*) FROM recycle_bin").fetchone()[0]
             _rc.close()
@@ -3133,8 +3139,8 @@ def dashboard():
     <div class="app-layout">
         <div class="sidebar">
             <a href="/dashboard?tab=overview" class="{'active' if tab == 'overview' else ''}">📊 Dashboard <span>›</span></a>
-            <a href="/dashboard?tab=employees" class="{'active' if tab == 'employees' else ''}">👥 All Members List <span>›</span></a>
-            <a href="/dashboard?tab=requisitions" class="{'active' if tab == 'requisitions' else ''}">📋 Office Requisition <span>›</span></a>
+            {('<a href="/dashboard?tab=employees" class="' + ('active' if tab == 'employees' else '') + '">👥 All Members List <span>›</span></a>') if _can_mem else ''}
+            {('<a href="/dashboard?tab=requisitions" class="' + ('active' if tab == 'requisitions' else '') + '">📋 Office Requisition <span>›</span></a>') if _can_req else ''}
             {users_nav_html}
             {settings_nav_html}
             {('<a href="/dashboard?tab=reports" class="' + ('active' if tab == 'reports' else '') + '">📑 Report <span>›</span></a>') if perm('reports', 'view') else ''}
@@ -3150,7 +3156,7 @@ def dashboard():
 def create_user():
     actor_role = session.get('role')
     if not session.get('logged_in') or not perm('users', 'add'):
-        return redirect(url_for('login'))
+        return _deny()
     full_name = request.form.get('full_name', '').strip()
     user_id = request.form.get('user_id', '').strip()
     email = request.form.get('email', '').strip().lower() or None
@@ -3162,7 +3168,7 @@ def create_user():
             or not re.fullmatch(r'[A-Za-z0-9._-]{3,40}', user_id)
             or len(password) < 8 or not email_valid or new_role not in allowed_roles):
         return redirect(url_for('dashboard', tab='users', success_msg='Invalid user details. Check fields and password (minimum 8 characters).'))
-    conn = _open_db()
+    conn = sqlite3.connect(DB_NAME)
     try:
         conn.execute("INSERT INTO app_users (full_name,user_id,email,password_hash,role,status) VALUES (?,?,?,?,?,'Pending')",
                      (full_name, user_id, email, generate_password_hash(password), new_role))
@@ -3180,7 +3186,7 @@ def create_user():
 def edit_user():
     actor_role = session.get('role')
     if not session.get('logged_in') or not perm('users', 'edit'):
-        return redirect(url_for('login'))
+        return _deny()
     try:
         target_id = int(request.form.get('id', '0'))
     except ValueError:
@@ -3196,7 +3202,7 @@ def edit_user():
             or not re.fullmatch(r'[A-Za-z0-9._-]{3,40}', user_id)
             or (password and len(password) < 8) or not email_valid or new_role not in allowed_roles):
         return redirect(url_for('dashboard', tab='users', success_msg='Invalid profile details.'))
-    conn = _open_db()
+    conn = sqlite3.connect(DB_NAME)
     if actor_role == 'HR' and not is_full():
         target = conn.execute("SELECT role FROM app_users WHERE id=?", (target_id,)).fetchone()
         if not target or target[0] != 'Member':
@@ -3234,8 +3240,8 @@ def edit_user():
 @app.route('/approve_user/<int:user_id>', methods=['POST'])
 def approve_user(user_id):
     if not session.get('logged_in') or not perm('users', 'approve'):
-        return redirect(url_for('login'))
-    conn = _open_db()
+        return _deny()
+    conn = sqlite3.connect(DB_NAME)
     cur = conn.execute("UPDATE app_users SET status='Active',approved_by=?,approved_at=CURRENT_TIMESTAMP WHERE id=? AND status='Pending'",
                        (session.get('name') or session.get('user'), user_id))
     if cur.rowcount:
@@ -3248,8 +3254,8 @@ def approve_user(user_id):
 @app.route('/reject_user/<int:user_id>', methods=['POST'])
 def reject_user(user_id):
     if not session.get('logged_in') or not perm('users', 'approve'):
-        return redirect(url_for('login'))
-    conn = _open_db()
+        return _deny()
+    conn = sqlite3.connect(DB_NAME)
     cur = conn.execute("UPDATE app_users SET status='Rejected' WHERE id=? AND status='Pending'", (user_id,))
     if cur.rowcount:
         log_act(conn, f"HR rejected user account ID {user_id}")
@@ -3258,12 +3264,82 @@ def reject_user(user_id):
     return redirect(url_for('dashboard', tab='users', success_msg='User request rejected.' if cur.rowcount else 'Pending user was not found.'))
 
 
-@app.route('/delete_user/<int:user_id>', methods=['POST'])
-def delete_user(user_id):
+@app.route('/reset_my_usage', methods=['POST'])
+def reset_my_usage():
+    """Reset the daily usage counter for the logged-in user."""
+    if not session.get('logged_in'):
+        return jsonify({'ok': False})
+    conn = sqlite3.connect(DB_NAME)
+    try:
+        conn.execute("UPDATE app_users SET daily_used=0 WHERE user_id=?", (session.get('user'),))
+        conn.commit()
+        # Get the updated values
+        row = conn.execute(
+            "SELECT daily_used, daily_limit FROM app_users WHERE user_id=?",
+            (session.get('user'),)
+        ).fetchone()
+        daily_used = row['daily_used'] if row else 0
+        daily_limit = row['daily_limit'] if row else 5
+        log_act(conn, f"{session.get('role')} reset daily usage for user {session.get('user')}")
+    finally:
+        conn.close()
+    return jsonify({'ok': True, 'daily_used': daily_used, 'daily_limit': daily_limit})
+
+
+@app.route('/use_decrement', methods=['POST'])
+def use_decrement():
+    """Decrement the daily usage counter for the logged-in user."""
+    if not session.get('logged_in'):
+        return redirect(url_for('login'))
+    conn = sqlite3.connect(DB_NAME)
+    try:
+        conn.execute("UPDATE app_users SET daily_used = daily_used + 1 WHERE user_id=? AND status='Active' AND (daily_used < daily_limit OR daily_limit IS NULL)",
+                     (session.get('user'),))
+        conn.commit()
+    finally:
+        conn.close()
+    return jsonify({'ok': True, 'daily_used': session.get('daily_used', 0) + 1, 'daily_limit': 5})
+
+
+@app.route('/user_usage/<int:user_id>')
+def user_usage(user_id):
+    """Return usage stats for a specific user."""
+    if not session.get('logged_in') or not perm('users', 'view'):
+        return _deny()
+    conn = sqlite3.connect(DB_NAME)
+    try:
+        row = conn.execute(
+            "SELECT user_id, full_name, role, status, daily_limit, daily_used, created_at FROM app_users WHERE id=?",
+            (user_id,)
+        ).fetchone()
+        if row:
+            return jsonify({
+                'user_id': row[0], 'full_name': row[1], 'role': row[2],
+                'status': row[3], 'daily_limit': row[4], 'daily_used': row[5],
+                'created_at': row[6]
+            })
+    finally:
+        conn.close()
+    return jsonify({'error': 'User not found'})
+
+
+@app.route('/users/<int:user_id>/reset_usage', methods=['POST'])
+def reset_user_usage(user_id):
+    """Reset the daily usage counter for a user (HR/owner only)."""
+    if not session.get('logged_in') or not perm('users', 'edit'):
+        return _deny()
+    conn = sqlite3.connect(DB_NAME)
+    try:
+        conn.execute("UPDATE app_users SET daily_used=0 WHERE id=?", (user_id,))
+        conn.commit()
+        log_act(conn, f"HR reset daily usage for user ID {user_id}")
+    finally:
+        conn.close()
+    return redirect(url_for('dashboard', tab='users', success_msg='Daily usage reset for user.'))
     actor_role = session.get('role')
     if not session.get('logged_in') or not perm('users', 'delete'):
-        return redirect(url_for('login'))
-    conn = _open_db()
+        return _deny()
+    conn = sqlite3.connect(DB_NAME)
     conn.row_factory = sqlite3.Row
     full_row = conn.execute("SELECT * FROM app_users WHERE id=?", (user_id,)).fetchone()
     target = (full_row['role'], full_row['email'], full_row['user_id']) if full_row else None
@@ -3294,7 +3370,7 @@ def delete_user(user_id):
 
 @app.route('/save_settings',methods=['POST'])
 def save_app_settings():
- if not session.get('logged_in') or not perm('settings', 'edit'): return redirect(url_for('login'))
+ if not session.get('logged_in') or not perm('settings', 'edit'): return _deny()
  d=load_settings(); sec=request.args.get('section','general')
  groups={'general':['company_name','currency_symbol','date_format','rows_per_page'],'operator':['active_operators','operator_prefixes','default_balance','min_balance','max_balance','low_balance_limit'],'member':['designations','allow_duplicate_phone','default_member_status'],'requisition':['requisition_types','reject_remark_required','max_requisition_amount','approval_roles'],'roles':['admin_can_add','admin_can_delete','admin_can_bulk_delete','admin_can_approve','hr_can_add','hr_can_delete','hr_can_bulk_delete','hr_can_approve','member_can_view_balance','member_can_view_logs'],'security':['admin_password','otp_expiry','session_timeout','wrong_login_limit','otp_login_enabled'],'notifications':['notifications_enabled','requisition_notifications','low_balance_notifications'],'activity':['log_retention_days'],'backup':['backup_note'],'print':['print_header','print_footer','show_prepared_by','show_approved_by'],'theme':['theme_mode']}
  bools={'allow_duplicate_phone','reject_remark_required','admin_can_add','admin_can_delete','admin_can_bulk_delete','admin_can_approve','hr_can_add','hr_can_delete','hr_can_bulk_delete','hr_can_approve','member_can_view_balance','member_can_view_logs','otp_login_enabled','notifications_enabled','requisition_notifications','low_balance_notifications','show_prepared_by','show_approved_by'}
@@ -3311,20 +3387,20 @@ def save_app_settings():
 
 @app.route('/settings/backup')
 def settings_backup():
- if not session.get('logged_in') or not perm('settings', 'edit'):return redirect(url_for('login'))
+ if not session.get('logged_in') or not perm('settings', 'edit'):return _deny()
  from flask import send_file
  return send_file(DB_NAME,as_attachment=True,download_name='fu_infotech_backup.db')
 @app.route('/settings/export')
 def settings_export():
- if not session.get('logged_in') or not perm('settings', 'edit'):return redirect(url_for('login'))
+ if not session.get('logged_in') or not perm('settings', 'edit'):return _deny()
  from flask import jsonify
  return jsonify(load_settings())
 @app.route('/settings/export-logs')
 def settings_export_logs():
  # HR / owner export everybody's log; every other user exports only his own activities.
- if not session.get('logged_in') or not perm('settings', 'view'):return redirect(url_for('login'))
+ if not session.get('logged_in') or not perm('settings', 'view'):return _deny()
  from flask import make_response
- c=_open_db()
+ c=sqlite3.connect(DB_NAME)
  if is_hr():
   rows=c.execute('SELECT timestamp,action,COALESCE(actor_name,\'\') FROM activity_logs').fetchall()
  else:
@@ -3336,7 +3412,7 @@ def settings_export_logs():
 def settings_clear_logs():
  # Clearing the whole log is allowed for HR / owner only.
  if not session.get('logged_in') or not is_hr():return redirect(url_for('login'))
- c=_open_db(); c.execute('DELETE FROM activity_logs'); c.commit(); c.close()
+ c=sqlite3.connect(DB_NAME); c.execute('DELETE FROM activity_logs'); c.commit(); c.close()
  return redirect(url_for('dashboard',tab='settings',section='activity',success_msg='Activity logs cleared'))
 
 @app.route('/update_profile', methods=['POST'])
@@ -3352,7 +3428,7 @@ def update_profile():
     if profile_b64 and profile_b64.startswith('data:image/'):
         session['profile_pic'] = profile_b64
     # Role can only be changed from the Users page by an authorised person (never from your own profile).
-    conn = _open_db()
+    conn = sqlite3.connect(DB_NAME)
     log_act(conn, "Updated profile settings")
     conn.commit()
     conn.close()
@@ -3361,7 +3437,7 @@ def update_profile():
 @app.route('/add_employee', methods=['POST'])
 def add_employee():
     if not session.get('logged_in') or not perm('members', 'add'):
-        return redirect(url_for('login'))
+        return _deny()
     name = request.form.get('name', '').strip()
     phone = request.form.get('phone', '').strip()
     designation = request.form.get('designation', '').strip()
@@ -3393,7 +3469,7 @@ def add_employee():
     if not valid:
         return redirect(url_for('dashboard', tab='employees', success_msg=f"Error: Phone prefix {prefix} does not match selected operator {operator}!"))
     
-    conn = _open_db()
+    conn = sqlite3.connect(DB_NAME)
     if not app_settings.get('allow_duplicate_phone', False):
         duplicate = conn.execute("SELECT 1 FROM employees WHERE phone = ? LIMIT 1", (phone,)).fetchone()
         if duplicate:
@@ -3411,9 +3487,9 @@ def add_employee():
 @app.route('/delete_member/<int:emp_id>')
 def delete_member(emp_id):
     if not session.get('logged_in') or not perm('members', 'delete'):
-        return redirect(url_for('login'))
+        return _deny()
     
-    conn = _open_db()
+    conn = sqlite3.connect(DB_NAME)
     conn.row_factory = sqlite3.Row
     emp = conn.execute("SELECT * FROM employees WHERE id = ?", (emp_id,)).fetchone()
     
@@ -3432,11 +3508,11 @@ def delete_member(emp_id):
 @app.route('/bulk_delete_members', methods=['POST'])
 def bulk_delete_members():
     if not session.get('logged_in') or not perm('members', 'delete'):
-        return redirect(url_for('login'))
+        return _deny()
         
     emp_ids = request.form.getlist('emp_ids')
     if emp_ids:
-        conn = _open_db()
+        conn = sqlite3.connect(DB_NAME)
         conn.row_factory = sqlite3.Row
         placeholders = ', '.join(['?'] * len(emp_ids))
         for _r in conn.execute(f"SELECT * FROM employees WHERE id IN ({placeholders})", emp_ids).fetchall():
@@ -3452,9 +3528,9 @@ def bulk_delete_members():
 @app.route('/delete_requisition/<int:req_id>')
 def delete_requisition(req_id):
     if not session.get('logged_in') or not perm('requisitions', 'delete'):
-        return redirect(url_for('login'))
+        return _deny()
     
-    conn = _open_db()
+    conn = sqlite3.connect(DB_NAME)
     conn.row_factory = sqlite3.Row
     _r = conn.execute("SELECT * FROM requisitions WHERE id = ?", (req_id,)).fetchone()
     if _r:
@@ -3468,11 +3544,11 @@ def delete_requisition(req_id):
 @app.route('/bulk_delete_requisitions', methods=['POST'])
 def bulk_delete_requisitions():
     if not session.get('logged_in') or not perm('requisitions', 'delete'):
-        return redirect(url_for('login'))
+        return _deny()
         
     req_ids = request.form.getlist('req_ids')
     if req_ids:
-        conn = _open_db()
+        conn = sqlite3.connect(DB_NAME)
         conn.row_factory = sqlite3.Row
         placeholders = ', '.join(['?'] * len(req_ids))
         for _r in conn.execute(f"SELECT * FROM requisitions WHERE id IN ({placeholders})", req_ids).fetchall():
@@ -3488,10 +3564,10 @@ def bulk_delete_requisitions():
 @app.route('/update_balance', methods=['POST'])
 def update_balance():
     if not session.get('logged_in') or not perm('members', 'edit'):
-        return redirect(url_for('login'))
+        return _deny()
     emp_id = request.form.get('emp_id')
     new_balance = to_int(request.form.get('new_balance', 0))
-    conn = _open_db()
+    conn = sqlite3.connect(DB_NAME)
     conn.row_factory = sqlite3.Row
     emp = conn.execute("SELECT * FROM employees WHERE id = ?", (emp_id,)).fetchone()
     if emp:
@@ -3507,9 +3583,9 @@ def update_balance():
 
 @app.route('/print_member/<int:emp_id>')
 def print_member(emp_id):
-    if not session.get('logged_in'):
-        return redirect(url_for('login'))
-    conn = _open_db()
+    if not session.get('logged_in') or not perm('members', 'view'):
+        return _deny()
+    conn = sqlite3.connect(DB_NAME)
     conn.row_factory = sqlite3.Row
     emp = conn.execute("SELECT * FROM employees WHERE id = ?", (emp_id,)).fetchone()
     conn.close()
@@ -3552,25 +3628,13 @@ def print_member(emp_id):
                 .no-print { display: none; }
 
                 * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-                html, body { margin: 0 !important; padding: 0 !important; background: #fff !important; }
+                html { margin: 0 !important; padding: 0 !important; background: #fff !important; } body { margin: 0 !important; padding: 0 !important; background: transparent !important; } .sheet, .print-container { background: transparent !important; }
                 .pad-bg { display: block; position: fixed; left: 0; top: 0; width: 210mm; height: 297mm; z-index: -1; }
-                .pad-bg img { width: 210mm; height: 297mm; display: block; object-fit: fill; }
+                .pad-bg img { width: 100%; height: 100%; display: block; }
                 .pad-top { height: 58mm; }
                 .pad-bot { height: 32mm; }
-                table.pad-wrap { width: 210mm; table-layout: fixed; }
-                table.pad-wrap > tbody > tr > td { padding: 0 16mm !important; box-sizing: border-box; width: 210mm; }
-    html, body { width: 210mm !important; }
-    .print-container, .sheet { width: 100% !important; max-width: none !important; margin: 0 !important; box-sizing: border-box; }
-    .print-container, .sheet { font-size: 90%; }
-    h3, .report-title, .rtitle, .signature-box, .sign, .foot, .footer { page-break-inside: avoid; break-inside: avoid; }
-    h3 { page-break-after: avoid; break-after: avoid; }
-    tr, .card { page-break-inside: avoid; break-inside: avoid; }
-    table thead { display: table-header-group; }
-    .sign { margin-top: 28px !important; }
-    .signature-box { margin-top: 28px !important; }
-    .foot { margin-top: 14px !important; }
-    .footer { margin-top: 24px !important; }
-    .info-table td, .info-table th { padding: 8px 12px !important; font-size: 13.5px !important; }
+                table.pad-wrap { width: 210mm; }
+                table.pad-wrap > tbody > tr > td { padding: 0 15mm !important; }
                 .print-container .header .company-title, .sheet .head .company { display: none; }
             }
         </style>
@@ -3643,9 +3707,9 @@ def print_member(emp_id):
 
 @app.route('/print_requisition/<int:req_id>')
 def print_requisition(req_id):
-    if not session.get('logged_in'):
-        return redirect(url_for('login'))
-    conn = _open_db()
+    if not session.get('logged_in') or not perm('requisitions', 'view'):
+        return _deny()
+    conn = sqlite3.connect(DB_NAME)
     conn.row_factory = sqlite3.Row
     req = conn.execute("SELECT * FROM requisitions WHERE id = ?", (req_id,)).fetchone()
     conn.close()
@@ -3687,25 +3751,13 @@ def print_requisition(req_id):
                 .no-print { display: none; }
 
                 * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-                html, body { margin: 0 !important; padding: 0 !important; background: #fff !important; }
+                html { margin: 0 !important; padding: 0 !important; background: #fff !important; } body { margin: 0 !important; padding: 0 !important; background: transparent !important; } .sheet, .print-container { background: transparent !important; }
                 .pad-bg { display: block; position: fixed; left: 0; top: 0; width: 210mm; height: 297mm; z-index: -1; }
-                .pad-bg img { width: 210mm; height: 297mm; display: block; object-fit: fill; }
+                .pad-bg img { width: 100%; height: 100%; display: block; }
                 .pad-top { height: 58mm; }
                 .pad-bot { height: 32mm; }
-                table.pad-wrap { width: 210mm; table-layout: fixed; }
-                table.pad-wrap > tbody > tr > td { padding: 0 16mm !important; box-sizing: border-box; width: 210mm; }
-    html, body { width: 210mm !important; }
-    .print-container, .sheet { width: 100% !important; max-width: none !important; margin: 0 !important; box-sizing: border-box; }
-    .print-container, .sheet { font-size: 90%; }
-    h3, .report-title, .rtitle, .signature-box, .sign, .foot, .footer { page-break-inside: avoid; break-inside: avoid; }
-    h3 { page-break-after: avoid; break-after: avoid; }
-    tr, .card { page-break-inside: avoid; break-inside: avoid; }
-    table thead { display: table-header-group; }
-    .sign { margin-top: 28px !important; }
-    .signature-box { margin-top: 28px !important; }
-    .foot { margin-top: 14px !important; }
-    .footer { margin-top: 24px !important; }
-    .info-table td, .info-table th { padding: 8px 12px !important; font-size: 13.5px !important; }
+                table.pad-wrap { width: 210mm; }
+                table.pad-wrap > tbody > tr > td { padding: 0 15mm !important; }
                 .print-container .header .company-title, .sheet .head .company { display: none; }
             }
         </style>
@@ -3784,11 +3836,11 @@ def print_requisition(req_id):
 @app.route('/add_requisition', methods=['POST'])
 def add_requisition():
     if not session.get('logged_in') or not perm('requisitions', 'add'):
-        return redirect(url_for('login'))
+        return _deny()
     user = session.get('user_id', session.get('user'))
     req_type = request.form.get('req_type')
     details = request.form.get('details')
-    conn = _open_db()
+    conn = sqlite3.connect(DB_NAME)
     cursor = conn.cursor()
     try:
         cursor.execute("INSERT INTO requisitions (emp_name, type, details, status, created_date) VALUES (?, ?, ?, 'Pending', CURRENT_DATE)",
@@ -3805,11 +3857,11 @@ def add_requisition():
 @app.route('/update_requisition_details', methods=['POST'])
 def update_requisition_details():
     if not session.get('logged_in') or not perm('requisitions', 'edit'):
-        return redirect(url_for('login'))
+        return _deny()
     req_id = request.form.get('req_id')
     req_type = request.form.get('req_type')
     details = request.form.get('details')
-    conn = _open_db()
+    conn = sqlite3.connect(DB_NAME)
     conn.execute("UPDATE requisitions SET type = ?, details = ? WHERE id = ?", (req_type, details, req_id))
     log_act(conn, f"Updated requisition #{req_id}")
     conn.commit()
@@ -3819,14 +3871,14 @@ def update_requisition_details():
 @app.route('/update_requisition/<int:req_id>/<status>')
 def update_requisition(req_id, status):
     if not session.get('logged_in') or not perm('requisitions', 'approve'):
-        return redirect(url_for('login'))
+        return _deny()
     # Only allow valid status values
     # Rejection must go through /reject_requisition (remark is required)
     if status == 'Rejected':
         return redirect(url_for('dashboard', tab='requisitions', success_msg="Error: A remark is required to reject a requisition!"))
     if status not in ['Approved', 'Pending']:
         return redirect(url_for('dashboard', tab='requisitions', success_msg="Invalid status!"))
-    conn = _open_db()
+    conn = sqlite3.connect(DB_NAME)
     conn.execute("UPDATE requisitions SET status = ?, remark = NULL WHERE id = ?", (status, req_id))
     log_act(conn, f"Marked requisition #{req_id} as {status}")
     conn.commit()
@@ -3836,14 +3888,14 @@ def update_requisition(req_id, status):
 @app.route('/reject_requisition', methods=['POST'])
 def reject_requisition():
     if not session.get('logged_in') or not perm('requisitions', 'approve'):
-        return redirect(url_for('login'))
+        return _deny()
     req_id = to_int(request.form.get('req_id'), 0)
     remark = (request.form.get('remark') or '').strip()
 
     if not remark and load_settings().get('reject_remark_required', True):
         return redirect(url_for('dashboard', tab='requisitions', success_msg="Error: A remark is required to reject a requisition!"))
 
-    conn = _open_db()
+    conn = sqlite3.connect(DB_NAME)
     row = conn.execute("SELECT id FROM requisitions WHERE id = ?", (req_id,)).fetchone()
     if not row:
         conn.close()
@@ -3910,25 +3962,13 @@ REPORT_PAGE = """
     .sheet { border:none; padding:0; max-width:none; border-radius:0; }
 
     * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-    html, body { margin: 0 !important; padding: 0 !important; background: #fff !important; }
+    html { margin: 0 !important; padding: 0 !important; background: #fff !important; } body { margin: 0 !important; padding: 0 !important; background: transparent !important; } .sheet, .print-container { background: transparent !important; }
     .pad-bg { display: block; position: fixed; left: 0; top: 0; width: 210mm; height: 297mm; z-index: -1; }
-    .pad-bg img { width: 210mm; height: 297mm; display: block; object-fit: fill; }
+    .pad-bg img { width: 100%; height: 100%; display: block; }
     .pad-top { height: 58mm; }
     .pad-bot { height: 32mm; }
-    table.pad-wrap { width: 210mm; table-layout: fixed; }
-    table.pad-wrap > tbody > tr > td { padding: 0 16mm !important; box-sizing: border-box; width: 210mm; }
-    html, body { width: 210mm !important; }
-    .print-container, .sheet { width: 100% !important; max-width: none !important; margin: 0 !important; box-sizing: border-box; }
-    .print-container, .sheet { font-size: 90%; }
-    h3, .report-title, .rtitle, .signature-box, .sign, .foot, .footer { page-break-inside: avoid; break-inside: avoid; }
-    h3 { page-break-after: avoid; break-after: avoid; }
-    tr, .card { page-break-inside: avoid; break-inside: avoid; }
-    table thead { display: table-header-group; }
-    .sign { margin-top: 28px !important; }
-    .signature-box { margin-top: 28px !important; }
-    .foot { margin-top: 14px !important; }
-    .footer { margin-top: 24px !important; }
-    .info-table td, .info-table th { padding: 8px 12px !important; font-size: 13.5px !important; }
+    table.pad-wrap { width: 210mm; }
+    table.pad-wrap > tbody > tr > td { padding: 0 15mm !important; }
     .print-container .header .company-title, .sheet .head .company { display: none; }
   }
 </style></head>
@@ -3974,7 +4014,7 @@ REPORT_PAGE = """
 @app.route('/report/<kind>')
 def report_view(kind):
     if not session.get('logged_in') or not perm('reports', 'view'):
-        return redirect(url_for('login'))
+        return _deny()
     if kind == 'fund_report' and not perm('fund', 'view'):
         return "You do not have permission to open the Fund report.", 403
     meta = {k: (ic, title) for k, ic, title, _ in REPORT_META}
@@ -3993,7 +4033,7 @@ def report_view(kind):
 
     st = load_settings()
     cur = str(st.get('currency_symbol', '৳'))
-    conn = _open_db()
+    conn = sqlite3.connect(DB_NAME)
     conn.row_factory = sqlite3.Row
     cards, sections, use_month = [], [], True
     title = meta[kind][1]
@@ -4144,106 +4184,16 @@ def report_view(kind):
 # ===========================================================================
 _AC_ROLE_META = {'Admin': ('#fb7185', '🛡️'), 'HR': ('#22d3ee', '🧑‍💼'), 'Member': ('#34d399', '👤')}
 
-AC_CSS = '''<style>
-.ac-wrap{color:#e2e8f0}
-.ac-hero{position:relative;overflow:hidden;border-radius:16px;padding:24px 28px;margin-bottom:20px;background:linear-gradient(135deg,#081029,#0f1d46 55%,#0b2c40);border:1px solid rgba(120,160,255,.18);box-shadow:0 22px 50px -22px rgba(2,8,30,.85)}
-.ac-hero::before{content:"";position:absolute;inset:0;background-image:linear-gradient(rgba(96,165,250,.09) 1px,transparent 1px),linear-gradient(90deg,rgba(96,165,250,.09) 1px,transparent 1px);background-size:34px 34px;-webkit-mask-image:linear-gradient(90deg,transparent,#000 75%);mask-image:linear-gradient(90deg,transparent,#000 75%);animation:acGrid 20s linear infinite}
-.ac-hero::after{content:"";position:absolute;right:-70px;top:-80px;width:260px;height:260px;border-radius:50%;background:radial-gradient(circle,rgba(34,211,238,.38),transparent 68%);animation:acPulse 5s ease-in-out infinite}
-.ac-hero-in{position:relative;z-index:1;display:flex;align-items:center;gap:16px;flex-wrap:wrap}
-.ac-shield{width:56px;height:56px;border-radius:16px;display:flex;align-items:center;justify-content:center;font-size:28px;background:rgba(34,211,238,.12);border:1px solid rgba(34,211,238,.45);box-shadow:0 0 24px rgba(34,211,238,.35),inset 0 0 14px rgba(34,211,238,.15);animation:acFloat 4s ease-in-out infinite}
-.ac-hero h2{margin:0;font-size:22px;color:#f8fafc;letter-spacing:.4px}
-.ac-hero p{margin:4px 0 0;font-size:13px;color:#94a3b8;max-width:620px;line-height:1.5}
-.ac-live{margin-left:auto;display:flex;align-items:center;gap:8px;font-size:11.5px;font-weight:700;letter-spacing:1px;text-transform:uppercase;color:#34d399;background:rgba(52,211,153,.1);border:1px solid rgba(52,211,153,.35);padding:6px 12px;border-radius:20px}
-.ac-live i{width:8px;height:8px;border-radius:50%;background:#34d399;box-shadow:0 0 10px #34d399;animation:acBlink 1.4s infinite}
-.ac-roles{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:14px;margin-bottom:20px}
-.ac-role{display:flex;align-items:center;gap:14px;padding:16px 18px;border-radius:14px;background:linear-gradient(160deg,#0d1731,#0a1228);border:1px solid rgba(120,160,255,.16);position:relative;overflow:hidden;animation:acIn .5s ease both}
-.ac-role::before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--c);box-shadow:0 0 14px var(--c)}
-.ac-ring{--p:0;width:58px;height:58px;border-radius:50%;flex:none;display:flex;align-items:center;justify-content:center;background:conic-gradient(var(--c) calc(var(--p)*1%),rgba(255,255,255,.08) 0);position:relative;transition:background .3s}
-.ac-ring::after{content:"";position:absolute;inset:6px;border-radius:50%;background:#0a1228}
-.ac-ring span{position:relative;z-index:1;font-size:12px;font-weight:800;color:#f1f5f9}
-.ac-rname{font-size:15px;font-weight:800;color:#f8fafc}
-.ac-rsub{font-size:12px;color:#94a3b8;margin-top:3px;line-height:1.45}
-.ac-owner{--c:#fbbf24}
-.ac-owner .ac-ring{background:conic-gradient(#fbbf24 100%,rgba(255,255,255,.08) 0)}
-.ac-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:16px}
-.ac-mod{border-radius:14px;padding:18px;background:linear-gradient(165deg,#0e1a38,#0a1126);border:1px solid rgba(120,160,255,.16);box-shadow:0 14px 30px -18px rgba(2,8,30,.9);animation:acIn .55s ease both;transition:border-color .25s,transform .25s}
-.ac-mod:hover{border-color:rgba(34,211,238,.5);transform:translateY(-2px)}
-.ac-mhead{display:flex;align-items:center;gap:12px;margin-bottom:14px}
-.ac-mico{width:42px;height:42px;border-radius:12px;display:flex;align-items:center;justify-content:center;font-size:21px;background:rgba(59,130,246,.14);border:1px solid rgba(96,165,250,.35)}
-.ac-mtitle{font-size:15px;font-weight:800;color:#f8fafc}
-.ac-mdesc{font-size:12px;color:#94a3b8;margin-top:2px}
-.ac-mcount{margin-left:auto;font-size:11px;font-weight:700;color:#67e8f9;background:rgba(34,211,238,.1);border:1px solid rgba(34,211,238,.3);padding:4px 9px;border-radius:12px;white-space:nowrap}
-.ac-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 0;border-top:1px dashed rgba(148,163,184,.16)}
-.ac-rl{width:74px;flex:none;font-size:12.5px;font-weight:700;color:#cbd5e1;display:flex;align-items:center;gap:7px}
-.ac-rl i{width:8px;height:8px;border-radius:50%;background:var(--c);box-shadow:0 0 8px var(--c)}
-.ac-chips{display:flex;flex-wrap:wrap;gap:7px;flex:1}
-.ac-chip{position:relative;cursor:pointer;user-select:none}
-.ac-chip input{position:absolute;opacity:0;pointer-events:none}
-.ac-chip span{display:inline-flex;align-items:center;gap:6px;padding:6px 11px;border-radius:9px;font-size:12px;font-weight:600;color:#64748b;background:rgba(148,163,184,.08);border:1px solid rgba(148,163,184,.2);transition:all .18s}
-.ac-chip span::before{content:"";width:7px;height:7px;border-radius:50%;background:#475569;transition:all .18s}
-.ac-chip:hover span{border-color:rgba(96,165,250,.55);color:#cbd5e1}
-.ac-chip input:checked+span{color:#ecfeff;background:linear-gradient(135deg,rgba(14,165,233,.28),rgba(34,211,238,.18));border-color:rgba(34,211,238,.7);box-shadow:0 0 14px -2px rgba(34,211,238,.55)}
-.ac-chip input:checked+span::before{background:#22d3ee;box-shadow:0 0 8px #22d3ee}
-.ac-chip input:focus-visible+span{outline:2px solid #67e8f9;outline-offset:2px}
-.ac-all{flex:none;background:transparent!important;color:#67e8f9!important;border:1px solid rgba(103,232,249,.35)!important;border-radius:8px;padding:5px 9px!important;font-size:11px!important;font-weight:700;cursor:pointer}
-.ac-all:hover{background:rgba(34,211,238,.12)!important}
-.ac-bar{position:sticky;bottom:12px;z-index:30;margin-top:20px;display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:14px 18px;border-radius:14px;background:rgba(8,14,32,.92);border:1px solid rgba(120,160,255,.22);backdrop-filter:blur(8px);box-shadow:0 18px 40px -12px rgba(0,0,0,.6)}
-.ac-bar .ac-msg{font-size:12.5px;color:#94a3b8;flex:1;min-width:200px}
-.ac-bar.dirty .ac-msg{color:#fbbf24}
-.ac-bar.dirty .ac-msg::before{content:"● ";animation:acBlink 1.2s infinite}
-.ac-save{background:linear-gradient(135deg,#0ea5e9,#22d3ee)!important;color:#04222b!important;font-weight:800!important;border:0;border-radius:10px;padding:11px 24px!important;font-size:14px!important;box-shadow:0 8px 22px -6px rgba(34,211,238,.7)}
-.ac-save:hover{filter:brightness(1.08)}
-.ac-reset{background:transparent!important;color:#fda4af!important;border:1px solid rgba(253,164,175,.4)!important;border-radius:10px;padding:10px 16px!important;font-size:13px!important;font-weight:700}
-.ac-reset:hover{background:rgba(244,63,94,.12)!important}
-.ac-note{margin-top:14px;font-size:12px;color:#94a3b8;line-height:1.6}
-@keyframes acGrid{to{background-position:34px 34px,34px 34px}}
-@keyframes acPulse{50%{transform:scale(1.18);opacity:.7}}
-@keyframes acFloat{50%{transform:translateY(-4px)}}
-@keyframes acBlink{50%{opacity:.25}}
-@keyframes acIn{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
-@media (prefers-reduced-motion:reduce){.ac-wrap *,.ac-wrap *::before,.ac-wrap *::after{animation:none!important}}
-@media(max-width:560px){.ac-grid{grid-template-columns:1fr}.ac-live{margin-left:0}.ac-rl{width:100%}}
-</style>'''
+AC_CSS = '<style>\n.ac-wrap{color:var(--d-text,#1e293b)}\n.ac-roles{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:18px;margin-bottom:26px}\n.ac-role{display:flex;align-items:center;gap:14px;padding:16px 18px;position:relative;overflow:visible;animation:acIn .5s ease backwards}\n.ac-role::before{content:"";position:absolute;left:0;top:10px;bottom:10px;width:4px;border-radius:4px;background:var(--c);box-shadow:0 0 14px var(--c)}\n.ac-ring{--p:0;width:58px;height:58px;border-radius:50%;flex:none;display:flex;align-items:center;justify-content:center;background:conic-gradient(var(--c) calc(var(--p)*1%),color-mix(in srgb,var(--d-text,#1e293b) 14%,transparent) 0);position:relative;transition:background .3s;filter:drop-shadow(0 4px 6px color-mix(in srgb,var(--c) 45%,transparent))}\n.ac-ring::after{content:"";position:absolute;inset:6px;border-radius:50%;background:var(--d-surf,#fff);box-shadow:inset 0 2px 4px rgba(0,0,0,.18)}\n.ac-ring span{position:relative;z-index:1;font-size:12px;font-weight:800;color:var(--d-text,#1e293b)}\n.ac-rname{font-size:15px;font-weight:800;color:var(--d-text,#1e293b)}\n.ac-rsub{font-size:12px;color:var(--d-muted,#64748b);margin-top:3px;line-height:1.45}\n.ac-owner{--c:#fbbf24}\n.ac-owner .ac-ring{background:conic-gradient(#fbbf24 100%,color-mix(in srgb,var(--d-text,#1e293b) 14%,transparent) 0)}\n.ac-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:22px}\n.ac-mod{padding:18px;animation:acIn .55s ease backwards}\n.ac-mhead{display:flex;align-items:center;gap:12px;margin-bottom:14px}\n.ac-mico{width:44px;height:44px;border-radius:13px;display:flex;align-items:center;justify-content:center;font-size:21px;flex:none;background:linear-gradient(145deg,var(--d-soft,#eff6ff),var(--d-surf2,#f8fafc));border:1px solid var(--d-bord,#e2e8f0);box-shadow:0 4px 0 var(--d-edge,#94a3b8),inset 0 1px 0 var(--d-hi,#fff)}\n.ac-mtitle{font-size:15px;font-weight:800;color:var(--d-text,#1e293b)}\n.ac-mdesc{font-size:12px;color:var(--d-muted,#64748b);margin-top:2px}\n.ac-mcount{margin-left:auto;font-size:11px;font-weight:800;color:var(--d-acc,#2563eb);background:var(--d-soft,#eff6ff);border:1px solid var(--d-glow,#93c5fd);padding:4px 10px;border-radius:12px;white-space:nowrap;box-shadow:0 2px 0 var(--d-edge,#94a3b8)}\n.ac-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:12px 0;border-top:1px dashed var(--d-bord,#e2e8f0)}\n.ac-rl{width:74px;flex:none;font-size:12.5px;font-weight:800;color:var(--d-text2,#475569);display:flex;align-items:center;gap:7px}\n.ac-rl i{width:9px;height:9px;border-radius:50%;background:var(--c);box-shadow:0 0 8px var(--c)}\n.ac-chips{display:flex;flex-wrap:wrap;gap:9px;flex:1}\n.ac-chip{position:relative;cursor:pointer;user-select:none}\n.ac-chip input{position:absolute;opacity:0;pointer-events:none}\n.ac-chip span{display:inline-flex;align-items:center;gap:6px;padding:6px 12px;border-radius:10px;font-size:12px;font-weight:700;color:var(--d-muted,#64748b);background:linear-gradient(180deg,var(--d-surf,#fff),var(--d-surf2,#f8fafc));border:1px solid var(--d-bord,#e2e8f0);box-shadow:0 3px 0 var(--d-edge,#94a3b8),inset 0 1px 0 var(--d-hi,#fff);transition:transform .12s,box-shadow .12s,background .18s,color .18s}\n.ac-chip span::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--d-muted,#94a3b8);opacity:.6;transition:all .18s}\n.ac-chip:hover span{transform:translateY(-1px);color:var(--d-text,#1e293b)}\n.ac-chip input:checked+span{color:var(--d-on,#fff);background:linear-gradient(180deg,color-mix(in srgb,var(--d-acc,#2563eb) 78%,#fff),var(--d-acc,#2563eb));border-color:var(--d-acc,#2563eb);box-shadow:0 3px 0 var(--d-hov,#1d4ed8),0 0 18px -2px var(--d-glow,#60a5fa),inset 0 1px 0 rgba(255,255,255,.35)}\n.ac-chip input:checked+span::before{background:#fff;opacity:1;box-shadow:0 0 8px #fff}\n.ac-chip:active span{transform:translateY(2px);box-shadow:0 1px 0 var(--d-edge,#94a3b8)}\n.ac-chip input:checked:active+span,.ac-chip:active input:checked+span{box-shadow:0 1px 0 var(--d-hov,#1d4ed8)}\n.ac-chip input:focus-visible+span{outline:2px solid var(--d-acc,#2563eb);outline-offset:2px}\n.ac-all{flex:none;background:linear-gradient(180deg,var(--d-surf,#fff),var(--d-surf2,#f8fafc))!important;color:var(--d-acc,#2563eb)!important;border:1px solid var(--d-bord,#e2e8f0)!important;border-radius:9px;padding:5px 10px!important;font-size:11px!important;font-weight:800;cursor:pointer;box-shadow:0 3px 0 var(--d-edge,#94a3b8)}\n.ac-all:hover{background:var(--d-soft,#eff6ff)!important}\n.ac-all:active{transform:translateY(2px);box-shadow:0 1px 0 var(--d-edge,#94a3b8)}\n.ac-bar{position:sticky;bottom:14px;z-index:30;margin-top:26px;display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:14px 18px;border-radius:16px;background:color-mix(in srgb,var(--d-surf,#fff) 92%,transparent);border:1px solid var(--d-bord,#e2e8f0);backdrop-filter:blur(8px);box-shadow:inset 0 1px 0 var(--d-hi,#fff),0 5px 0 var(--d-edge,#94a3b8),0 24px 40px -14px var(--d-sh,rgba(0,0,0,.4))}\n.ac-bar .ac-msg{font-size:12.5px;color:var(--d-muted,#64748b);flex:1;min-width:200px}\n.ac-bar.dirty .ac-msg{color:#d97706;font-weight:700}\n.ac-bar.dirty .ac-msg::before{content:"● ";animation:acBlink 1.2s infinite}\n.ac-save{font-weight:800!important;padding:11px 24px!important;font-size:14px!important}\n.ac-reset{background:linear-gradient(180deg,var(--d-surf,#fff),var(--d-surf2,#f8fafc))!important;color:#e11d48!important;border:1px solid color-mix(in srgb,#e11d48 45%,var(--d-bord,#e2e8f0))!important;border-radius:10px;padding:10px 16px!important;font-size:13px!important;font-weight:800;box-shadow:0 4px 0 var(--d-edge,#94a3b8);cursor:pointer}\n.ac-reset:hover{background:color-mix(in srgb,#e11d48 10%,var(--d-surf,#fff))!important}\n.ac-reset:active{transform:translateY(3px);box-shadow:0 1px 0 var(--d-edge,#94a3b8)}\n.ac-note{margin-top:18px;font-size:12px;color:var(--d-muted,#64748b);line-height:1.6}\n@keyframes acBlink{50%{opacity:.25}}\n@keyframes acIn{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}\n@media (prefers-reduced-motion:reduce){.ac-wrap *,.ac-wrap *::before,.ac-wrap *::after{animation:none!important}}\n@media(max-width:560px){.ac-grid{grid-template-columns:1fr}.ac-rl{width:100%}}\n</style>'
 
-AC_JS = '''<script>
-(function(){
-  var form=document.getElementById('acForm'); if(!form) return;
-  var bar=document.getElementById('acBar'), dirty=false, submitting=false;
-  function refresh(){
-    document.querySelectorAll('.ac-role[data-role]').forEach(function(card){
-      var r=card.getAttribute('data-role');
-      var all=form.querySelectorAll('input[data-role="'+r+'"]');
-      var on=form.querySelectorAll('input[data-role="'+r+'"]:checked');
-      var p=all.length?Math.round(on.length*100/all.length):0;
-      card.querySelector('.ac-ring').style.setProperty('--p',p);
-      card.querySelector('.ac-ring span').textContent=p+'%';
-      card.querySelector('.ac-en').textContent=on.length;
-    });
-    document.querySelectorAll('.ac-mod').forEach(function(m){
-      var all=m.querySelectorAll('input[type=checkbox]'), on=m.querySelectorAll('input[type=checkbox]:checked');
-      m.querySelector('.ac-mcount').textContent=on.length+' / '+all.length+' allowed';
-    });
-  }
-  function markDirty(){dirty=true; bar.classList.add('dirty'); document.getElementById('acMsg').textContent='Unsaved changes - press Save Access Control to apply.'; refresh();}
-  form.addEventListener('change',markDirty);
-  window.acRow=function(btn){
-    var boxes=btn.closest('.ac-row').querySelectorAll('input[type=checkbox]');
-    var turnOn=Array.prototype.some.call(boxes,function(b){return !b.checked;});
-    boxes.forEach(function(b){b.checked=turnOn;});
-    markDirty();
-  };
-  form.addEventListener('submit',function(){submitting=true;});
-  window.addEventListener('beforeunload',function(e){if(dirty&&!submitting){e.preventDefault();e.returnValue='';}});
-  refresh();
-})();
-</script>'''
+AC_JS = '<script>\n(function(){\n  var form=document.getElementById(\'acForm\'); if(!form) return;\n  var bar=document.getElementById(\'acBar\'), dirty=false, submitting=false;\n  function refresh(){\n    document.querySelectorAll(\'.ac-role[data-role]\').forEach(function(card){\n      var r=card.getAttribute(\'data-role\');\n      var all=form.querySelectorAll(\'input[data-role="\'+r+\'"]\');\n      var on=form.querySelectorAll(\'input[data-role="\'+r+\'"]:checked\');\n      var p=all.length?Math.round(on.length*100/all.length):0;\n      card.querySelector(\'.ac-ring\').style.setProperty(\'--p\',p);\n      card.querySelector(\'.ac-ring span\').textContent=p+\'%\';\n      card.querySelector(\'.ac-en\').textContent=on.length;\n    });\n    document.querySelectorAll(\'.ac-mod\').forEach(function(m){\n      var all=m.querySelectorAll(\'input[type=checkbox]\'), on=m.querySelectorAll(\'input[type=checkbox]:checked\');\n      m.querySelector(\'.ac-mcount\').textContent=on.length+\' / \'+all.length+\' allowed\';\n    });\n  }\n  /* "View" is the key of every module: any other action needs View, and no View = nothing else */\n  function enforce(row, changed){\n    var view=row.querySelector(\'input[data-act="view"]\'); if(!view) return;\n    var others=row.querySelectorAll(\'input[type=checkbox]:not([data-act="view"])\');\n    if(changed && changed!==view && changed.checked && !view.checked) view.checked=true;\n    if(!view.checked) others.forEach(function(b){b.checked=false;});\n  }\n  function markDirty(){dirty=true; bar.classList.add(\'dirty\'); document.getElementById(\'acMsg\').textContent=\'Unsaved changes - press Save Access Control to apply.\'; refresh();}\n  form.addEventListener(\'change\',function(e){\n    var row=e.target.closest&&e.target.closest(\'.ac-row\'); if(row) enforce(row,e.target);\n    markDirty();\n  });\n  window.acRow=function(btn){\n    var row=btn.closest(\'.ac-row\'), boxes=row.querySelectorAll(\'input[type=checkbox]\');\n    var turnOn=Array.prototype.some.call(boxes,function(b){return !b.checked;});\n    boxes.forEach(function(b){b.checked=turnOn;});\n    markDirty();\n  };\n  form.addEventListener(\'submit\',function(){submitting=true;});\n  window.addEventListener(\'beforeunload\',function(e){if(dirty&&!submitting){e.preventDefault();e.returnValue=\'\';}});\n  refresh();\n})();\n</script>'
 
 
 def build_access_page():
     perms = load_perms()
     counts = {r: 0 for r in PERM_ROLES}
     try:
-        c = _open_db()
+        c = sqlite3.connect(DB_NAME)
         for r, n in c.execute("SELECT role, COUNT(*) FROM app_users GROUP BY role").fetchall():
             if r in counts:
                 counts[r] = n
@@ -4258,12 +4208,12 @@ def build_access_page():
         on = sum(1 for (rr, _m, _a), v in perms.items() if rr == r and v)
         pct = int(round(on * 100 / total_each)) if total_each else 0
         role_cards += (
-            '<div class="ac-role" data-role="' + r + '" style="--c:' + col + ';animation-delay:' + str(i * 0.07) + 's">'
+            '<div class="ac-role d3-card d3-tilt" data-role="' + r + '" style="--c:' + col + ';animation-delay:' + str(i * 0.07) + 's">'
             '<div class="ac-ring" style="--p:' + str(pct) + '"><span>' + str(pct) + '%</span></div>'
             '<div><div class="ac-rname">' + ic + ' ' + r + '</div>'
             '<div class="ac-rsub">' + str(counts[r]) + ' user(s)<br><b class="ac-en">' + str(on) + '</b> / ' + str(total_each) + ' permissions on</div></div></div>')
     role_cards += (
-        '<div class="ac-role ac-owner" style="animation-delay:.21s"><div class="ac-ring"><span>100%</span></div>'
+        '<div class="ac-role ac-owner d3-card d3-tilt" style="animation-delay:.21s"><div class="ac-ring"><span>100%</span></div>'
         '<div><div class="ac-rname">👑 Owner (You)</div><div class="ac-rsub">Full access, always.<br>Cannot be locked out.</div></div></div>')
 
     mods = ''
@@ -4274,24 +4224,19 @@ def build_access_page():
             chips = ''
             for a, label in acts:
                 chk = ' checked' if perms.get((r, key, a)) else ''
-                chips += ('<label class="ac-chip"><input type="checkbox" name="p__' + r + '__' + key + '__' + a + '" value="1" data-role="' + r + '"' + chk +
+                chips += ('<label class="ac-chip"><input type="checkbox" name="p__' + r + '__' + key + '__' + a + '" value="1" data-role="' + r + '" data-act="' + a + '"' + chk +
                           '><span>' + esc(label) + '</span></label>')
             rows += ('<div class="ac-row" style="--c:' + col + '"><div class="ac-rl"><i></i>' + r + '</div>'
                      '<div class="ac-chips">' + chips + '</div>'
                      '<button type="button" class="ac-all" onclick="acRow(this)" title="Allow / deny everything in this row">All</button></div>')
-        mods += ('<div class="ac-mod" style="animation-delay:' + str(0.05 * mi) + 's">'
+        mods += ('<div class="ac-mod d3-card d3-tilt" style="animation-delay:' + str(0.05 * mi) + 's">'
                  '<div class="ac-mhead"><div class="ac-mico">' + icon + '</div>'
                  '<div><div class="ac-mtitle">' + esc(title) + '</div><div class="ac-mdesc">' + esc(desc) + '</div></div>'
                  '<span class="ac-mcount">0 / 0 allowed</span></div>' + rows + '</div>')
 
     return (AC_CSS + '''
 <div class="ac-wrap">
-  <div class="ac-hero"><div class="ac-hero-in">
-    <div class="ac-shield">🛡️</div>
-    <div><h2>Access Control</h2>
-    <p>Decide which role can open and use which module. Tap a chip to switch a permission on (glowing) or off, then press <b>Save</b>. Changes apply to every Admin, HR and Member immediately.</p></div>
-    <div class="ac-live"><i></i> System secured</div>
-  </div></div>
+''' + d3_hero('🛡️', 'Access Control', 'Decide which role can open and use which module. Tap a key to switch a permission on (glowing) or off, then press <b>Save</b>. Changes apply to every Admin, HR and Member immediately.', 'System secured', True) + '''
   <div class="ac-roles">''' + role_cards + '''</div>
   <form method="POST" action="/access_control/save" id="acForm">
     <div class="ac-grid">''' + mods + '''</div>
@@ -4309,11 +4254,16 @@ def build_access_page():
 def access_control_save():
     if not is_owner():
         return redirect(url_for('login'))
-    conn = _open_db()
+    conn = sqlite3.connect(DB_NAME)
     for r in PERM_ROLES:
         for m, _ic, _ti, _de, acts in PERM_MODULES:
+            ticked = {a: request.form.get('p__%s__%s__%s' % (r, m, a)) == '1' for a, _lb in acts}
+            if any(v for a, v in ticked.items() if a != 'view'):
+                ticked['view'] = True            # an action without View makes no sense -> View is switched on
+            if not ticked.get('view'):
+                ticked = {a: False for a in ticked}
             for a, _lb in acts:
-                allowed = 1 if request.form.get('p__%s__%s__%s' % (r, m, a)) == '1' else 0
+                allowed = 1 if ticked[a] else 0
                 conn.execute("INSERT INTO role_permissions (role,module,action,allowed) VALUES (?,?,?,?) "
                              "ON CONFLICT(role,module,action) DO UPDATE SET allowed=excluded.allowed", (r, m, a, allowed))
     log_act(conn, "Access control permissions updated")
@@ -4326,7 +4276,7 @@ def access_control_save():
 def access_control_reset():
     if not is_owner():
         return redirect(url_for('login'))
-    conn = _open_db()
+    conn = sqlite3.connect(DB_NAME)
     conn.execute("DELETE FROM role_permissions")
     log_act(conn, "Access control permissions reset to defaults")
     conn.commit()
@@ -4360,7 +4310,7 @@ FM_CSS = '''<style>
 def build_fund_page():
     if not perm('fund', 'view'):
         return '<div class="panel"><h3>Access denied</h3><p>You do not have permission to open Fund Management.</p></div>'
-    conn = _open_db()
+    conn = sqlite3.connect(DB_NAME)
     conn.row_factory = sqlite3.Row
     balance = fund_balance(conn)
     month = bd_now().strftime('%Y-%m')
@@ -4424,7 +4374,7 @@ def build_fund_page():
 @app.route('/fund/add', methods=['POST'])
 def fund_add():
     if not session.get('logged_in') or not perm('fund', 'add'):
-        return redirect(url_for('login'))
+        return _deny()
     kind = 'out' if request.form.get('kind') == 'out' else 'in'
     amount = to_int(request.form.get('amount'), 0)
     source = (request.form.get('source') or '').strip()[:120]
@@ -4434,7 +4384,7 @@ def fund_add():
         return redirect(url_for('dashboard', tab='settings', section='fund', success_msg='Error: Please enter a valid amount greater than 0.'))
     if not source:
         source = 'Fund received' if kind == 'in' else 'Expense'
-    conn = _open_db()
+    conn = sqlite3.connect(DB_NAME)
     fund_record(conn, kind, amount, source, note, entry_date)
     log_act(conn, "Fund %s: ৳%d (%s)" % ('received' if kind == 'in' else 'spent', amount, source))
     balance = fund_balance(conn)
