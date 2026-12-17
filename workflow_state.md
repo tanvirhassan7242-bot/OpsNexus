@@ -31,9 +31,20 @@ Replace the main Dashboard (`tab == 'overview'`) view with a live, animated dash
 - `E:\My Data Base My Work\OPS Nexus-project\OpsNexus\app.py`: primary target
 - `E:\My Data Base My Work\OPS Nexus-project\OpsNexus\fu_infotech.db`: SQLite DB
 
-## Next Move
-1. Create workflow_state.md (done - this file)
-2. Verify app.py compiles currently
-3. Inspect DB schema (requisitions/employees fields) to know live data fields
-4. Build new dashboard HTML/JS/CSS in overview tab + live API endpoints
-5. Compile, run smoke test, git status, commit, push
+## Status (Dec 18 2026) — COMPLETED ✅
+- Origin/main already contained the complete live animated dashboard UI in `app.py` (overview tab at line ~3181 with dashboard-header, kpi-grid, charts-grid, evb-section)
+- API endpoints `/api/dashboard/kpi` and `/api/dashboard/expenses_vs_budget` existed but had `datetime.now()` bugs (missing import aliases)
+- **Fixed**: Replaced `datetime.now()` → `_DT.now()` and `timedelta` → `_TD` in both endpoints (4 occurrences)
+- `python -m py_compile app.py` → PY_COMPILE_OK
+- Flask test client smoke test PASSED:
+  - POST / login → 302 /dashboard
+  - GET /dashboard → 200, all markers present (kpi-grid, dashboard-header, Expense Trend, liveIndicator, evbChart, General Settings)
+  - GET /api/dashboard/kpi → 200 correct schema (total_members, active_members, new_members, inactive_members, total_budget, total_expenses, expense_trend, expense_months, categories, timestamp)
+  - GET /api/dashboard/expenses_vs_budget → 200 correct schema (total_budget, categories, monthly, timestamp)
+- Temp helper .py files cleaned up
+- Staged: app.py (datetime fix), workflow_state.md (this update)
+- Ready to push to origin main
+
+## Earlier Pending (unapplied)
+- Task 1: clean up page header banners on 5 sections (`All Members List`, `Office Requisition`, `Users`, `Settings`, `Report`, not Dashboard)
+- Task 2: fix stuck confirmation/alert modal `OK` dismiss bug

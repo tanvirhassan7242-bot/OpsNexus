@@ -77,6 +77,62 @@ AI_ICONS = {"Education": "\U0001F4DA", "Business Pitch": "\U0001F4BC", "Project 
             "Marketing Plan": "\U0001F4E3", "Research": "\U0001F52C", "Product Launch": "\U0001F680",
             "Portfolio": "\U0001F3A8"}
 AI_BN = re.compile(r'[\u0980-\u09ff]')
+AI_SLIDE_CSS = '''
+* { box-sizing: border-box; }
+body { margin: 0; font-family: 'Segoe UI', system-ui, -apple-system, sans-serif; background: #0b1026; color: #e2e8f0; }
+.topbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 20px; background: #111a3a; border-bottom: 1px solid #26335c; position: sticky; top: 0; z-index: 50; }
+.brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 18px; }
+.logo { width: 34px; height: 34px; display: grid; place-items: center; border-radius: 10px; background: linear-gradient(135deg, #5eead4, #818cf8); color: #0b1026; }
+.brand-sub { color: #94a3b8; font-weight: 500; font-size: 13px; margin-left: 6px; }
+.top-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.quota { font-size: 12px; color: #94a3b8; background: #0b1026; border: 1px solid #26335c; padding: 6px 10px; border-radius: 999px; }
+.quota.low { color: #fca5a5; border-color: #7f1d1d; }
+.layout { display: grid; grid-template-columns: 340px 1fr; gap: 16px; padding: 16px; align-items: start; }
+@media (max-width: 1000px) { .layout { grid-template-columns: 1fr; } }
+.panel { background: #111a3a; border: 1px solid #26335c; border-radius: 14px; padding: 16px; margin-bottom: 16px; }
+.panel-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
+.panel-title { font-weight: 700; font-size: 16px; }
+.preview-tools { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.muted { color: #94a3b8; }
+.field { margin-bottom: 12px; display: flex; flex-direction: column; gap: 6px; }
+.field label { font-size: 13px; color: #cbd5e1; font-weight: 600; }
+input, select, textarea { background: #0b1026; color: #e2e8f0; border: 1px solid #26335c; border-radius: 8px; padding: 9px 11px; font: inherit; width: 100%; }
+textarea { resize: vertical; }
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.check { display: flex; align-items: center; gap: 8px; font-size: 13px; color: #cbd5e1; }
+.check input { width: auto; }
+button { font: inherit; border-radius: 8px; padding: 9px 14px; cursor: pointer; border: 1px solid transparent; }
+button:disabled { opacity: .5; cursor: not-allowed; }
+.primary { background: linear-gradient(135deg, #5eead4, #818cf8); color: #0b1026; font-weight: 700; }
+.ghost { background: #1b2450; color: #e2e8f0; border-color: #26335c; }
+.ghost:hover { background: #243164; }
+.small { padding: 6px 10px; font-size: 13px; }
+.danger { color: #fca5a5; }
+.hint { font-size: 12px; color: #94a3b8; margin-top: 10px; }
+.stage { background: #0b1026; border: 1px solid #26335c; border-radius: 12px; padding: 10px; overflow: auto; }
+.slide-inner { min-height: 420px; display: flex; flex-direction: column; justify-content: center; }
+.preview-foot { display: flex; align-items: center; gap: 10px; margin-top: 10px; }
+.status { font-size: 13px; margin-top: 10px; min-height: 18px; }
+.status.ok { color: #86efac; }
+.status.err { color: #fca5a5; }
+.log { max-height: 220px; overflow: auto; background: #0b1026; border: 1px solid #26335c; border-radius: 8px; padding: 8px; font-size: 12px; margin-top: 10px; }
+.log-line { padding: 3px 0; border-bottom: 1px solid #1b2450; }
+.log-line.ok { color: #86efac; }
+.log-line.err { color: #fca5a5; }
+.log-line.info { color: #cbd5e1; }
+.menu { position: fixed; right: 16px; top: 64px; background: #111a3a; border: 1px solid #26335c; border-radius: 12px; padding: 10px; display: flex; flex-direction: column; gap: 6px; z-index: 100; min-width: 220px; }
+.menu-head { font-weight: 700; font-size: 13px; color: #94a3b8; }
+.modal { position: fixed; inset: 0; background: rgba(2,6,23,.75); display: grid; place-items: center; z-index: 200; padding: 20px; }
+.modal.hidden { display: none; }
+.modal-box { background: #111a3a; border: 1px solid #26335c; border-radius: 14px; padding: 16px; width: min(680px, 95vw); max-height: 85vh; overflow: auto; }
+.modal-box.wide { width: min(900px, 96vw); }
+.hist-list, .pm-list { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
+.hist-item { display: flex; align-items: center; justify-content: space-between; gap: 10px; background: #0b1026; border: 1px solid #26335c; border-radius: 10px; padding: 10px; }
+.toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: #111a3a; border: 1px solid #26335c; color: #e2e8f0; padding: 10px 16px; border-radius: 10px; z-index: 300; transition: opacity .3s; }
+.toast.err { border-color: #7f1d1d; color: #fca5a5; }
+.busy #go { opacity: .6; }
+@media print { body { background: #fff; color: #000; } .topbar, .layout > aside, .preview-foot, .preview-tools, .log, .menu, .modal, .toast { display: none !important; } .layout { display: block; padding: 0; } .panel { border: none; padding: 0; } }'''
 
 
 # ---------------------------------------------------------------------------
@@ -2305,7 +2361,7 @@ def api_dashboard_kpi():
     active_members = conn.execute("SELECT COUNT(*) FROM employees WHERE balance > 0 OR used > 0").fetchone()[0] if can_mem else 0
     
     # New members this month
-    current_month = datetime.now().strftime('%Y-%m')
+    current_month = _DT.now().strftime('%Y-%m')
     new_members = conn.execute(
         "SELECT COUNT(*) FROM employees WHERE strftime('%Y-%m', created_date) = ?", 
         (current_month,)
@@ -2323,7 +2379,7 @@ def api_dashboard_kpi():
     months = []
     expense_trend = []
     for i in range(5, -1, -1):
-        d = datetime.now() - timedelta(days=30*i)
+        d = _DT.now() - _TD(days=30*i)
         month_key = d.strftime('%Y-%m')
         month_label = d.strftime('%b %Y')
         months.append(month_label)
@@ -2354,7 +2410,7 @@ def api_dashboard_kpi():
         'expense_trend': expense_trend,
         'expense_months': months,
         'categories': categories,
-        'timestamp': datetime.now().isoformat()
+        'timestamp': _DT.now().isoformat()
     })
 
 
@@ -2397,7 +2453,7 @@ def api_dashboard_expenses_vs_budget():
         'total_budget': total_budget,
         'categories': [{'type': r['type'], 'total': r['total']} for r in cat_rows],
         'monthly': [{'month': r['month'], 'total': r['total']} for r in monthly_rows],
-        'timestamp': datetime.now().isoformat()
+        'timestamp': _DT.now().isoformat()
     })
 
 
