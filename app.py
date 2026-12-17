@@ -1,4 +1,4 @@
-from flask import Flask, render_template_string, request, redirect, url_for, session, jsonify, g, has_request_context, Response
+from flask import Flask, render_template_string, request, redirect, url_for, session, jsonify, g, has_request_context, Response, send_file
 import base64
 from letterhead_data import LETTERHEAD_B64
 from werkzeug.security import generate_password_hash, check_password_hash
@@ -12,6 +12,19 @@ import re
 import json
 import html
 from datetime import datetime as _DT, timedelta as _TD, timezone as _TZ
+import hashlib
+import hmac
+import io
+import time
+from concurrent.futures import ThreadPoolExecutor
+from functools import lru_cache
+from pptx import Presentation
+from pptx.dml.color import RGBColor
+from pptx.enum.shapes import MSO_SHAPE
+from pptx.enum.text import MSO_ANCHOR, PP_ALIGN
+from pptx.oxml import parse_xml
+from pptx.oxml.ns import qn, nsdecls
+from pptx.util import Inches as In, Pt
 
 app = Flask(__name__)
 # NOTE: Production-e environment variable diye set korben (SECRET_KEY, ADMIN_IDENTIFIER, ADMIN_PASSWORD)
@@ -30,6 +43,40 @@ if os.environ.get('VERCEL') == '1':
     if not os.path.exists(DB_NAME):
         shutil.copy2(os.path.join(APP_DIR, 'fu_infotech.db'), DB_NAME)
 DATE_RE = re.compile(r'^\d{4}-\d{2}-\d{2}$')
+
+# ===========================================================================
+# AI SLIDE MAKER  (integrated from the standalone AI Slide project)
+# ===========================================================================
+# Env: GEMINI_API_KEY, PEXELS_API_KEY (photos), GROQ_API_KEY (backup AI)
+AI_THEMES = {
+    "Midnight": ("0B1026", "1E2A5A", "1B2450", "5EEAD4", "F4F7FF"),
+    "Ivory": ("FBF8F1", "EDE6D6", "FFFFFF", "C2410C", "26221C"),
+    "Emerald": ("052E2B", "0F5C4F", "0E4A41", "FBBF24", "F0FDF9"),
+    "Royal": ("1E0B36", "4C1D95", "351663", "F0ABFC", "FAF5FF"),
+    "Sky": ("EFF6FF", "CFE2FF", "FFFFFF", "1D4ED8", "12213D"),
+}
+AI_TYPES = {
+    "Education": "learning objectives, key concepts, examples, summary, questions",
+    "Business Pitch": "problem, solution, market, business model, roadmap",
+    "Project Report": "overview, progress, results, challenges, next steps",
+    "Marketing Plan": "audience, goals, channels, campaign, budget",
+    "Research": "background, question, method, findings, conclusion",
+    "Product Launch": "need, product, features, pricing, timeline",
+    "Portfolio": "introduction, skills, experience, projects, contact",
+}
+AI_AUD = {
+    "Education": ["School students", "University students", "Teachers", "Parents", "General learners"],
+    "Business Pitch": ["Investors", "Potential customers", "Business partners", "Executive team", "Mentors and judges"],
+    "Project Report": ["Manager or supervisor", "Team members", "Clients", "Stakeholders", "Board of directors"],
+    "Marketing Plan": ["Marketing team", "Management", "Clients", "Sales team", "Investors"],
+    "Research": ["Academic panel", "Supervisors", "Researchers and peers", "Students", "General audience"],
+    "Product Launch": ["Customers", "Media and press", "Sales team", "Investors", "Internal team"],
+    "Portfolio": ["Hiring managers", "Clients", "Recruiters", "Admissions committee", "Peers and community"],
+}
+AI_ICONS = {"Education": "\U0001F4DA", "Business Pitch": "\U0001F4BC", "Project Report": "\U0001F4CB",
+            "Marketing Plan": "\U0001F4E3", "Research": "\U0001F52C", "Product Launch": "\U0001F680",
+            "Portfolio": "\U0001F3A8"}
+AI_BN = re.compile(r'[\u0980-\u09ff]')
 
 
 # ---------------------------------------------------------------------------
@@ -297,6 +344,30 @@ def init_db():
     # Owner account is permanently on the HR post (no data is deleted, only the role value is set)
     cursor.execute("UPDATE app_users SET role='HR' WHERE (email=? COLLATE NOCASE OR user_id=? COLLATE NOCASE) AND role!='HR'",
                    (ADMIN_IDENTIFIER, ADMIN_IDENTIFIER))
+    # --- AI Slide Maker tables (usage quota + generated deck history) ---
+    cursor.execute('''
+        CREATE TABLE IF NOT EXISTS ai_slide_usage (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_key TEXT NOT NULL,
+            day TEXT NOT NULL,
+            kind TEXT NOT NULL,
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+            UNIQUE(user_key, day, kind)
+        )
+    ''')
+    cursor.execute('''
+        CREATE TABLE IF NOT EXISTS ai_slide_history (
+            id TEXT PRIMARY KEY,
+            user_key TEXT NOT NULL,
+            title TEXT NOT NULL,
+            slides INTEGER NOT NULL DEFAULT 0,
+            created TEXT NOT NULL,
+            data TEXT NOT NULL,
+            lang TEXT,
+            theme TEXT,
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+        )
+    ''')
     conn.commit()
     conn.close()
 
@@ -413,6 +484,342 @@ def _deny():
     if not session.get('logged_in'):
         return redirect(url_for('login'))
     return redirect(url_for('dashboard', tab='overview', denied='1'))
+
+
+# ===========================================================================
+# AI SLIDE MAKER  (helpers)
+# ===========================================================================
+def _ai_lang(d):
+    if d.get('lang') in ('English', 'Bangla'):
+        return d['lang']
+    return 'Bangla' if AI_BN.search(str(d.get('prompt'))) else 'English'
+
+
+def _ai_rgb(h):
+    return RGBColor.from_string(h)
+
+
+def _ai_effect_3d(shape):
+    sp = shape._element.spPr
+    for x in (
+        f'<a:effectLst {nsdecls("a")}><a:outerShdw blurRad="330000" dist="140000" dir="5400000" algn="ctr" rotWithShape="0"><a:srgbClr val="000000"><a:alpha val="38000"/></a:srgbClr></a:outerShdw></a:effectLst>',
+        f'<a:scene3d {nsdecls("a")}><a:camera prst="orthographicFront"/><a:lightRig rig="threePt" dir="t"/></a:scene3d>',
+        f'<a:sp3d {nsdecls("a")}><a:bevelT w="88900" h="50800"/></a:sp3d>',
+    ):
+        sp.append(parse_xml(x))
+
+
+def _ai_box(slide, x, y, w, h, color, kind=MSO_SHAPE.ROUNDED_RECTANGLE):
+    s = slide.shapes.add_shape(kind, In(x), In(y), In(w), In(h))
+    s.fill.solid()
+    s.fill.fore_color.rgb = _ai_rgb(color)
+    s.line.fill.background()
+    if kind == MSO_SHAPE.ROUNDED_RECTANGLE:
+        s.adjustments[0] = 0.08
+    _ai_effect_3d(s)
+    return s
+
+
+def _ai_style(paragraph, text, size, color, bold, heading, face=None):
+    run = paragraph.add_run()
+    run.text = text
+    bangla = bool(AI_BN.search(text))
+    face = face or ('Kalpurush' if bangla else ('Georgia' if heading else 'Segoe UI'))
+    f = run.font
+    f.size, f.bold, f.name = Pt(size), bold, face
+    f.color.rgb = _ai_rgb(color)
+    rpr = run._r.get_or_add_rPr()
+    rpr.set('lang', 'bn-BD' if bangla else 'en-US')
+    at = list(rpr).index(rpr.find(qn('a:latin'))) + 1
+    for i, tag in enumerate(('ea', 'cs')):
+        rpr.insert(at + i, parse_xml(f'<a:{tag} {nsdecls("a")} typeface="{face}"/>'))
+
+
+def _ai_write(shape, lines, size, color, bold=False, heading=False, face=None, align=PP_ALIGN.LEFT, gap=0, anchor=None):
+    tf = shape.text_frame
+    tf.word_wrap = True
+    if anchor is not None:
+        tf.vertical_anchor = anchor
+    for i, line in enumerate(lines):
+        p = tf.paragraphs[0] if i == 0 else tf.add_paragraph()
+        p.alignment = align
+        p.space_after = Pt(gap)
+        _ai_style(p, line, size, color, bold, heading, face)
+
+
+def _ai_text(slide, x, y, w, h, lines, size, color, **kw):
+    _ai_write(slide.shapes.add_textbox(In(x), In(y), In(w), In(h)), lines, size, color, **kw)
+
+
+@lru_cache(maxsize=128)
+def _ai_photo(query, topic=''):
+    """Fetch a photo from Pexels (returns raw bytes or None)."""
+    key = os.getenv('PEXELS_API_KEY')
+    if not key:
+        return None
+    for q in (query, topic):
+        if not q:
+            continue
+        try:
+            r = requests.get('https://api.pexels.com/v1/search', headers={'Authorization': key},
+                             params={'query': q, 'per_page': 1, 'orientation': 'landscape'}, timeout=10)
+            img = requests.get(r.json()['photos'][0]['src']['large'], timeout=15)
+            img.raise_for_status()
+            return img.content
+        except Exception:
+            continue
+    return None
+
+
+def _ai_picture(slide, data, x, y, w, h):
+    pic = slide.shapes.add_picture(io.BytesIO(data), In(x), In(y))
+    have, want = pic.width / pic.height, w / h
+    if have > want:
+        pic.crop_left = pic.crop_right = (1 - want / have) / 2
+    else:
+        pic.crop_top = pic.crop_bottom = (1 - have / want) / 2
+    pic.width, pic.height = In(w), In(h)
+    _ai_effect_3d(pic)
+
+
+def _ai_build_deck(deck, theme, noimg=False):
+    bg1, bg2, card, accent, ink = AI_THEMES.get(theme, AI_THEMES['Midnight'])
+    slides = deck['slides'][:12]
+    topic = str(deck.get('image', ''))
+    jobs = [(topic, '')] + [(str(s.get('image', '')), topic) for s in slides]
+    with ThreadPoolExecutor(6) as pool:
+        photos = [None] * len(jobs) if noimg else list(pool.map(lambda a: _ai_photo(*a), jobs))
+    prs = Presentation()
+    prs.slide_width, prs.slide_height = In(13.333), In(7.5)
+
+    def new(title, x, y, w, h, size):
+        s = prs.slides.add_slide(prs.slide_layouts[5])  # title only
+        fill = s.background.fill
+        fill.gradient()
+        fill.gradient_angle = 315
+        fill.gradient_stops[0].color.rgb = _ai_rgb(bg1)
+        fill.gradient_stops[1].color.rgb = _ai_rgb(bg2)
+        t = s.shapes.title
+        t.left, t.top, t.width, t.height = In(x), In(y), In(w), In(h)
+        _ai_write(t, [title], size, ink, bold=True, heading=True, anchor=MSO_ANCHOR.MIDDLE)
+        return s
+
+    def badge(s, emoji, x, y, d, size):
+        c = _ai_box(s, x, y, d, d, accent, MSO_SHAPE.OVAL)
+        _ai_write(c, [emoji or '\u2728'], size, bg1, face='Segoe UI Emoji', align=PP_ALIGN.CENTER, anchor=MSO_ANCHOR.MIDDLE)
+
+    def visual(s, data, emoji, x, y, w, h):
+        if data:
+            _ai_picture(s, data, x, y, w, h)
+        else:
+            c = _ai_box(s, x, y, w, h, card)
+            _ai_write(c, [emoji or '\u2728'], 96, ink, face='Segoe UI Emoji', align=PP_ALIGN.CENTER, anchor=MSO_ANCHOR.MIDDLE)
+
+    s = new(str(deck.get('title', '')), 0.8, 1.9, 6.4, 2.4, 40)
+    badge(s, deck.get('emoji'), 0.8, 0.8, 1.0, 40)
+    _ai_box(s, 0.9, 4.45, 2.2, 0.12, accent)
+    _ai_text(s, 0.8, 4.8, 6.4, 1.5, [str(deck.get('subtitle', ''))], 20, ink)
+    visual(s, photos[0], deck.get('emoji'), 7.5, 0.9, 5.0, 5.7)
+    if deck.get('notes'):
+        s.notes_slide.notes_text_frame.text = deck['notes']
+
+    for item, data in zip(slides, photos[1:]):
+        bullets = [str(b) for b in item.get('bullets', [])[:6]]
+        s = new(str(item.get('title', '')), 1.8, 0.45, 6.0, 1.1, 30)
+        badge(s, item.get('emoji'), 0.7, 0.55, 0.9, 28)
+        _ai_box(s, 0.7, 1.9, 7.0, 5.0, card)
+        _ai_text(s, 1.0, 2.2, 6.4, 4.4, ['\u2022 ' + b for b in bullets], 17 if len(bullets) >= 5 else 20, ink, gap=10)
+        visual(s, data, item.get('emoji'), 8.1, 1.9, 4.5, 5.0)
+        if item.get('notes'):
+            s.notes_slide.notes_text_frame.text = item['notes']
+    out = io.BytesIO()
+    prs.save(out)
+    out.seek(0)
+    return out
+
+
+def _ai_clean_slide(sl):
+    sl = sl if isinstance(sl, dict) else {}
+    bl = sl.get('bullets') if isinstance(sl.get('bullets'), list) else []
+    return {'title': str(sl.get('title') or '')[:150], 'emoji': str(sl.get('emoji') or '\u2728')[:8],
+            'image': str(sl.get('image') or '')[:80], 'notes': str(sl.get('notes') or '')[:800],
+            'bullets': [str(b)[:200] for b in bl[:6]]}
+
+
+def _ai_clean_deck(d):
+    d = d if isinstance(d, dict) else {}
+    sl = d.get('slides') if isinstance(d.get('slides'), list) else []
+    return {'title': str(d.get('title') or '')[:150], 'subtitle': str(d.get('subtitle') or '')[:250],
+            'emoji': str(d.get('emoji') or '\u2728')[:8], 'image': str(d.get('image') or '')[:80],
+            'notes': str(d.get('notes') or '')[:800], 'lang': str(d.get('lang') or '')[:10],
+            'pics': d.get('pics') is not False, 'slides': [_ai_clean_slide(x) for x in sl[:12]]}
+
+
+def _ai_hash_pw(pw, salt):
+    return hashlib.pbkdf2_hmac('sha256', pw.encode(), bytes.fromhex(salt), 200_000).hex()
+
+
+def _ai_check_pw(pw, rec):
+    return hmac.compare_digest(_ai_hash_pw(pw, rec['salt']), rec['hash'])
+
+
+def _ai_admin_only():
+    return session.get('ai_slide_admin') is True
+
+
+def _ai_allowed():
+    return bool(session.get('logged_in'))
+
+
+def _ai_day():
+    return _DT.now(_TZ.utc).strftime('%Y-%m-%d')
+
+
+def _ai_quota_left(kind='deck'):
+    """(allowed, used, limit) for the signed-in user. The owner account is unlimited."""
+    if is_owner():
+        return True, 0, None
+    if not _ai_allowed():
+        return False, 0, 0
+    try:
+        c = sqlite3.connect(DB_NAME)
+        row = c.execute('SELECT COALESCE(SUM(id),0) FROM ai_slide_usage WHERE user_key=? AND day=? AND kind=?',
+                        (session.get('actor_key') or 'X', _ai_day(), kind)).fetchone()
+        used = int(row[0] or 0)
+        limit = 12
+        c.close()
+        return used < limit, used, limit
+    except Exception:
+        return True, 0, None
+
+
+def _ai_bump(kind='deck'):
+    if is_owner() or not _ai_allowed():
+        return
+    try:
+        c = sqlite3.connect(DB_NAME)
+        c.execute('INSERT INTO ai_slide_usage (user_key,day,kind) VALUES (?,?,?)',
+                  (session.get('actor_key') or 'X', _ai_day(), kind))
+        c.commit()
+        c.close()
+    except Exception:
+        pass
+
+
+def _ai_discover_models(key):
+    try:
+        r = requests.get('https://generativelanguage.googleapis.com/v1beta/models?pageSize=200',
+                         headers={'x-goog-api-key': key}, timeout=10)
+        out = []
+        skip = ('image', 'tts', 'audio', 'live', 'embed', 'robotics', 'vision', 'computer', 'learnlm', 'gemma', 'aqa', 'imagen', 'veo')
+        for m in r.json().get('models', []):
+            n = m.get('name', '').split('/')[-1]
+            if n.startswith('gemini') and 'generateContent' in m.get('supportedGenerationMethods', []) and not any(x in n for x in skip):
+                out.append(n)
+        out.sort(key=lambda n: ('preview' in n or 'exp' in n, 'pro' in n))
+        return out
+    except Exception:
+        return []
+
+
+def _ai_call_model(key, model, system, ask):
+    body, status = {}, 0
+    for thinking in (True, False):
+        cfg = {'responseMimeType': 'application/json', 'maxOutputTokens': 8000}
+        if thinking:
+            cfg['thinkingConfig'] = {'thinkingLevel': 'low'}
+        try:
+            r = requests.post(f'https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent',
+                timeout=40, headers={'x-goog-api-key': key},
+                json={'systemInstruction': {'parts': [{'text': system}]},
+                      'contents': [{'role': 'user', 'parts': [{'text': ask}]}],
+                      'generationConfig': cfg})
+        except requests.exceptions.RequestException:
+            return {'error': {'message': 'Request timed out.'}}, 504
+        status = r.status_code
+        body = r.json() if r.headers.get('content-type', '').startswith('application/json') else {}
+        if status == 400 and thinking:
+            continue
+        break
+    return body, status
+
+
+def _ai_ask_gemini(key, system, ask):
+    first = [m for m in (os.getenv('GEMINI_MODEL'), 'gemini-3.8-flash', 'gemini-4-hydrogen') if m]
+    started, tried, limit_hit = time.time(), [], None
+    body, status = {}, 0
+    queue = list(dict.fromkeys(first))
+    while queue or len(tried) < 6:
+        if not queue:
+            queue = [m for m in _ai_discover_models(key) if m not in tried][:3]
+            if not queue:
+                break
+        model = queue.pop(0)
+        tried.append(model)
+        for attempt in (1, 2):
+            body, status = _ai_call_model(key, model, system, ask)
+            if status == 200:
+                return body, 200
+            if status == 429 and limit_hit is None:
+                limit_hit = (body, status)
+            if status == 503 and attempt == 1 and time.time() - started < 60:
+                time.sleep(2)
+                continue
+            break
+        if time.time() - started > 100:
+            break
+    return limit_hit or (body, status)
+
+
+def _ai_backup_text(system, ask):
+    key = os.getenv('GROQ_API_KEY')
+    if not key:
+        return None
+    try:
+        r = requests.post('https://api.groq.com/openai/v1/chat/completions', timeout=45,
+            headers={'Authorization': f'Bearer {key}'},
+            json={'model': os.getenv('GROQ_MODEL', 'openai/gpt-oss-120b'), 'temperature': 0.7, 'max_tokens': 6000,
+                  'messages': [{'role': 'system', 'content': system}, {'role': 'user', 'content': ask}]})
+        if r.ok:
+            return r.json()['choices'][0]['message']['content']
+        app.logger.error('backup AI %s %s', r.status_code, r.text[:300])
+    except Exception:
+        app.logger.exception('backup AI failed')
+    return None
+
+
+def _ai_json(system, ask):
+    key = os.getenv('GEMINI_API_KEY')
+    text, err = None, ({'code': 'config', 'error': 'The service is not set up correctly. Please contact the admin.'}, 500)
+    if key:
+        body, status = _ai_ask_gemini(key, system, ask)
+        if status == 200:
+            try:
+                text = ''.join(p.get('text', '') for p in body['candidates'][0]['content']['parts'] if not p.get('thought'))
+            except Exception:
+                text = None
+        else:
+            err = _ai_friendly(body, status)
+    if text is None:
+        text = _ai_backup_text(system, ask)
+    if text is None:
+        return None, err
+    try:
+        return json.loads(text[text.find('{'):text.rfind('}') + 1]), None
+    except Exception:
+        app.logger.exception('AI reply was not JSON')
+        return None, ({'code': 'error', 'error': 'The AI reply could not be understood. Please try again.'}, 502)
+
+
+def _ai_friendly(body, status):
+    app.logger.error('AI error %s: %s', status, json.dumps(body)[:500])
+    if status == 429:
+        return {'code': 'limit', 'daily': True, 'error': 'You have reached your usage limit. Please try again tomorrow.'}, 429
+    if status in (500, 502, 503, 504, 0):
+        return {'code': 'busy', 'error': 'Server issue: the AI service is very busy right now. Please try again in a minute.'}, 503
+    if status in (401, 403):
+        return {'code': 'config', 'error': 'The service is not set up correctly. Please contact the admin.'}, 502
+    return {'code': 'error', 'error': 'Something went wrong on the server. Please try again.'}, 502
 
 
 # ------------------------------ Fund ledger -------------------------------
@@ -1165,6 +1572,834 @@ def login():
     </div>
     '''
     return render_template_string(BASE_TEMPLATE, title="Login - OpsNexus", content=body_content)
+
+
+# ===========================================================================
+# AI SLIDE MAKER  (integrated page + API routes)
+# ===========================================================================
+AI_PAGE_HTML = '''<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI Slide Maker - OpsNexus</title>
+<style>__AI_CSS__</style>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+</head>
+<body>
+<div class="topbar">
+  <div class="brand"><span class="logo">\u2728</span> OpsNexus <span class="brand-sub">AI Slide Maker</span></div>
+  <div class="top-actions">
+    <span class="quota" id="quota">Checking quota...</span>
+    <button class="ghost" id="aiHist" title="History">\U0001F5C2 History</button>
+    <button class="ghost" id="aiExport" title="Export slides">\U0001F4E5 Export</button>
+    <a class="ghost" href="/" title="Back to OpsNexus">\u2190 Back</a>
+  </div>
+</div>
+
+<div class="layout">
+  <aside class="panel">
+    <div class="panel-title">Slide Request</div>
+    <div class="field">
+      <label for="prompt">What should this deck be about?</label>
+      <textarea id="prompt" rows="3" placeholder="e.g. A 12-slide onboarding guide for new employees at the Dhaka office"></textarea>
+    </div>
+    <div class="field">
+      <label for="img">Topic for the cover photo</label>
+      <input id="img" value="office collaboration">
+    </div>
+    <div class="grid2">
+      <div class="field">
+        <label for="type">Deck type</label>
+        <select id="type">__TYPELIST__</select>
+      </div>
+      <div class="field">
+        <label for="lang">Language</label>
+        <select id="lang">
+          <option value="English">English</option>
+          <option value="Bangla">Bangla</option>
+        </select>
+      </div>
+    </div>
+    <div class="grid2">
+      <div class="field">
+        <label for="theme">Theme</label>
+        <select id="theme">__THEMEJSON__</select>
+      </div>
+      <div class="field">
+        <label for="aud">Audience</label>
+        <select id="aud">__AUDJSON__</select>
+      </div>
+    </div>
+    <div class="field">
+      <label class="check"><input type="checkbox" id="pics" checked> Include cover and slide photos</label>
+      <label class="check"><input type="checkbox" id="admin"> Admin: create extra usable models</label>
+    </div>
+    <div class="row">
+      <button class="primary" id="go">\u2728 Create slides</button>
+      <button class="ghost" id="more">More options</button>
+    </div>
+    <div class="hint" id="prompt-hint">Tip: describe the outcome, audience, and length. Up to 12 slides.</div>
+  </aside>
+
+  <main class="work">
+    <div class="panel">
+      <div class="panel-head">
+        <div class="panel-title">Slide Preview</div>
+        <div class="preview-tools">
+          <span id="stage-name" class="muted">Draft your deck</span>
+          <button class="ghost small" id="regen" title="Regenerate current slide">\u21BB Regenerate</button>
+          <button class="ghost small" id="present" title="Present">\U0001F3A0 Present</button>
+          <button class="ghost small" id="download" title="Download .pptx">\U0001F4BE Download</button>
+          <button class="ghost small" id="excel" title="Export .xlsx">\U0001F4CA Excel</button>
+          <button class="ghost small" id="pdf" title="Print / Save PDF">\U0001F4C4 PDF</button>
+          <button class="primary small" id="save" title="Save to workspace">\u2713 Save</button>
+        </div>
+      </div>
+      <div id="stage" class="stage"><div id="stage-inner" class="slide-inner"><div class="muted">The generated preview will appear here.</div></div></div>
+      <div class="preview-foot">
+        <button class="ghost small" id="prev">\u2190 Previous</button>
+        <span class="muted" id="stage-pos">Slide 0 / 0</span>
+        <button class="ghost small" id="next">Next \u2192</button>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-title">Edits</div>
+      <div class="field">
+        <label for="edTitle">Current slide title</label>
+        <input id="edTitle" placeholder="Slide title">
+      </div>
+      <div class="field">
+        <label for="edBullets">Bullets (one per line)</label>
+        <textarea id="edBullets" rows="5" placeholder="Bullet 1&#10;Bullet 2&#10;Bullet 3"></textarea>
+      </div>
+      <div class="field">
+        <label for="edImage">Topic for this slide's photo</label>
+        <input id="edImage" placeholder="e.g. office teamwork">
+      </div>
+      <div class="row">
+        <button class="ghost small" id="bgImage">Use photo background</button>
+        <button class="ghost small" id="removeBg">Remove background</button>
+        <button class="primary small" id="applyEdit">Apply edits</button>
+      </div>
+      <div id="edit-status" class="status"></div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-title">Deck notes &amp; audit</div>
+      <div class="grid2">
+        <div class="field">
+          <label for="notes">Presenter notes (all slides)</label>
+          <textarea id="notes" rows="3" placeholder="Add talking points or guidance..."></textarea>
+        </div>
+        <div class="field">
+          <label for="qs">Quick select model</label>
+          <input id="qs" list="models" placeholder="Type a model name...">
+          <datalist id="models"></datalist>
+        </div>
+      </div>
+      <div class="row">
+        <button class="ghost small" id="addSlide">Add slide</button>
+        <button class="ghost small" id="delSlide">Delete current slide</button>
+        <button class="ghost small" id="presentAgain">\U0001F3A0 Present</button>
+      </div>
+      <div class="status" id="notes-status"></div>
+      <div class="log" id="log"></div>
+    </div>
+  </main>
+</div>
+
+<div id="aiMenu" class="menu">
+  <div class="menu-head">AI helpers</div>
+  <button class="ghost small" id="aiRegen">Regenerate current slide</button>
+  <button class="ghost small" id="aiRecrop">Reframe / crop current slide</button>
+  <button class="ghost small" id="aiPresent">Present</button>
+  <button class="ghost small" id="aiPm">Slide manager</button>
+  <button class="ghost small" id="aiExportAll">Export all (pptx)</button>
+</div>
+
+<div id="aiHistDlg" class="modal hidden" role="dialog" aria-modal="true" aria-label="AI slide history">
+  <div class="modal-box">
+    <div class="panel-head">
+      <div class="panel-title">Slide history</div>
+      <button class="ghost small" id="closeHist">\u2715</button>
+    </div>
+    <div id="histList" class="hist-list"></div>
+  </div>
+</div>
+
+<div id="aiPm" class="modal hidden" role="dialog" aria-modal="true" aria-label="Slide manager">
+  <div class="modal-box wide">
+    <div class="panel-head">
+      <div class="panel-title">Slide manager</div>
+      <button class="ghost small" id="closePm">\u2715</button>
+    </div>
+    <div id="pmList" class="pm-list"></div>
+  </div>
+</div>
+
+<div id="aiSfx" aria-hidden="true"></div>
+<script>
+const ME = __ME__;
+const DECK = __DECKJSON__;
+const TYPES = __TYPESJSON__;
+const AUD = __AUDJSON__;
+const MODELS = __MODELSJSON__;
+const STYLE = __STYLEJSON__;
+const SLIDES = Array.isArray(DECK.slides) ? DECK.slides.slice() : [];
+let idx = 0, presentation = false, stageTimer = null, busy = false, lastReq = null;
+
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+function log(msg, kind='info') {
+  const box = $('log');
+  if (!box) return;
+  const d = document.createElement('div');
+  d.className = 'log-line ' + kind;
+  d.textContent = msg;
+  box.prepend(d);
+  while (box.children.length > 120) box.removeChild(box.lastChild);
+}
+
+function setStatus(msg, kind='ok') {
+  const box = $('edit-status');
+  if (!box) return;
+  box.textContent = msg;
+  box.className = 'status ' + kind;
+}
+
+function toast(msg, kind='ok') {
+  let t = $('aiSfx');
+  if (!t) return;
+  const d = document.createElement('div');
+  d.className = 'toast ' + kind;
+  d.textContent = msg;
+  t.appendChild(d);
+  setTimeout(() => { d.style.opacity = '0'; }, 2200);
+  setTimeout(() => d.remove(), 2600);
+}
+
+function updateQuota() {
+  fetch('/api/ai/quota').then(r => r.json()).then(d => {
+    const el = $('quota');
+    if (!el) return;
+    if (d.allowed === false) el.textContent = 'Limit reached (' + d.used + '/' + d.limit + ')';
+    else el.textContent = d.limit ? (d.limit - d.used) + ' creations left today' : 'Unlimited';
+    el.classList.toggle('low', d.allowed === false);
+  }).catch(() => {});
+}
+
+function stageHas() { return !!$('stage-inner') && !$('stage-inner').classList.contains('empty'); }
+
+function renderStage() {
+  const inner = $('stage-inner');
+  if (!inner) return;
+  if (!SLIDES.length) {
+    inner.innerHTML = '<div class="muted">Draft your deck</div>';
+    inner.classList.add('empty');
+    $('stage-pos').textContent = 'Slide 0 / 0';
+    $('stage-name').textContent = 'Draft your deck';
+    $('edTitle').value = ''; $('edBullets').value = ''; $('edImage').value = '';
+    return;
+  }
+  inner.classList.remove('empty');
+  const s = SLIDES[idx];
+  $('stage-name').textContent = 'Slide ' + (idx + 1) + ' / ' + SLIDES.length + ' \u2014 ' + s.title;
+  $('stage-pos').textContent = 'Slide ' + (idx + 1) + ' / ' + SLIDES.length;
+  $('edTitle').value = s.title || '';
+  $('edBullets').value = (s.bullets || []).join('\n');
+  $('edImage').value = s.image || '';
+  const card = STYLE.card || '#1E2A5A';
+  const ink = STYLE.ink || '#F4F7FF';
+  inner.style.background = STYLE.bg1 || '#0B1026';
+  inner.style.color = ink;
+  inner.innerHTML = '<div class="slide-inner" style="background:' + STYLE.bg2 + ';color:' + ink + ';border-radius:16px;padding:28px;position:relative;min-height:420px;display:flex;flex-direction:column;justify-content:center;">'
+    + '<div style="font-size:26px;font-weight:700;margin-bottom:14px;">' + esc(s.title) + '</div>'
+    + '<ul style="margin:0;padding-left:20px;line-height:1.6;">' + (s.bullets || []).map(b => '<li>' + esc(b) + '</li>').join('') + '</ul>'
+    + (s.image ? '<div style="margin-top:18px;font-size:12px;opacity:.8;">Photo topic: ' + esc(s.image) + '</div>' : '')
+    + '</div>';
+  if (presentation) inner.style.boxShadow = '0 30px 90px rgba(0,0,0,.55)';
+}
+
+function renderList() {
+  $('stage-pos').textContent = 'Slide ' + (idx + 1) + ' / ' + SLIDES.length;
+  $('prev').disabled = idx === 0;
+  $('next').disabled = idx >= SLIDES.length - 1;
+}
+
+function go(i) {
+  idx = Math.max(0, Math.min(SLIDES.length - 1, i));
+  renderStage(); renderList();
+}
+
+function busyToggle(on) {
+  busy = on;
+  document.body.classList.toggle('busy', on);
+  const btn = $('go');
+  if (btn) btn.disabled = on;
+}
+
+function parseBullets(text) {
+  return String(text || '').split(/\r?\n/).map(x => x.trim()).filter(Boolean).slice(0, 12);
+}
+
+async function callAPI(path, body) {
+  const r = await fetch(path, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body || {})});
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw Object.assign(new Error(d.error || d.message || ('HTTP ' + r.status)), d);
+  return d;
+}
+
+async function generate() {
+  const prompt = ($('prompt') || {}).value || '';
+  if (!prompt.trim()) { toast('Please describe the deck first.', 'err'); return; }
+  busyToggle(true);
+  log('Generating deck...', 'info');
+  try {
+    const d = await callAPI('/api/ai/generate', {
+      prompt: prompt, image: ($('img') || {}).value || '', type: ($('type') || {}).value || 'Education',
+      lang: ($('lang') || {}).value || 'English', theme: ($('theme') || {}).value || 'Midnight',
+      aud: ($('aud') || {}).value || '', admin: !!(($('admin') || {}).checked), pics: !!(($('pics') || {}).checked)
+    });
+    if (d.error) throw new Error(d.error);
+    if (d.data && d.data.slides) SLIDES.length = 0, SLIDES.push(...d.data.slides.slice(0, 12));
+    if (d.data) {
+      $('notes').value = d.data.notes || '';
+      if (d.deck) { DECK.title = d.deck.title; DECK.subtitle = d.deck.subtitle; DECK.image = d.deck.image; DECK.emoji = d.deck.emoji; }
+    }
+    idx = 0;
+    renderStage(); renderList();
+    lastReq = {prompt, type: ($('type') || {}).value, theme: ($('theme') || {}).value};
+    log('Deck ready: ' + (d.data?.slides?.length || 0) + ' slides.', 'ok');
+    toast('Deck generated.');
+    updateQuota();
+  } catch (e) {
+    log('Generate failed: ' + e.message, 'err');
+    toast(e.message, 'err');
+  } finally { busyToggle(false); }
+}
+
+async function regenerate() {
+  if (!SLIDES.length) return;
+  busyToggle(true);
+  log('Regenerating slide ' + (idx + 1) + '...', 'info');
+  try {
+    const d = await callAPI('/api/ai/regen', {index: idx, prompt: ($('prompt') || {}).value, type: ($('type') || {}).value});
+    if (d.error) throw new Error(d.error);
+    if (d.data && d.data.slides) SLIDES[idx] = d.data.slides[0];
+    renderStage(); log('Slide regenerated.', 'ok');
+  } catch (e) { log('Regenerate failed: ' + e.message, 'err'); toast(e.message, 'err'); }
+  finally { busyToggle(false); }
+}
+
+async function applyEdit() {
+  const s = SLIDES[idx];
+  if (!s) return;
+  s.title = ($('edTitle') || {}).value || s.title;
+  s.bullets = parseBullets(($('edBullets') || {}).value);
+  s.image = ($('edImage') || {}).value || s.image;
+  renderStage();
+  setStatus('Edits applied to the current slide.', 'ok');
+}
+
+async function addSlide() {
+  if (!SLIDES.length) return;
+  SLIDES.splice(idx + 1, 0, {title: 'New slide', bullets: ['Add the key point here'], image: '', emoji: '\u2728'});
+  idx += 1; renderStage(); renderList(); log('Slide added.', 'ok');
+}
+
+async function delSlide() {
+  if (SLIDES.length <= 1) { toast('Keep at least one slide.', 'err'); return; }
+  SLIDES.splice(idx, 1);
+  idx = Math.min(idx, SLIDES.length - 1);
+  renderStage(); renderList(); log('Slide deleted.', 'ok');
+}
+
+async function background() {
+  const s = SLIDES[idx];
+  if (!s) return;
+  try {
+    const d = await callAPI('/api/ai/photo', {prompt: s.image || ($('prompt') || {}).value || 'office'});
+    if (d.data) {
+      s.image = d.data.prompt || 'office';
+      s.imageData = d.data.data;
+      renderStage(); toast('Photo background applied.');
+    }
+  } catch (e) { toast(e.message, 'err'); }
+}
+
+async function exportFile(kind) {
+  try {
+    const d = await callAPI(kind === 'excel' ? '/api/ai/excel' : '/api/ai/download', {mode: kind === 'excel' ? 'xlsx' : 'pptx'});
+    if (d.data) {
+      const a = document.createElement('a');
+      a.href = 'data:application/octet-stream;base64,' + d.data;
+      a.download = d.filename || 'slides.' + (kind === 'excel' ? 'xlsx' : 'pptx');
+      a.click();
+      toast('Exported.');
+    } else toast('Export failed.', 'err');
+  } catch (e) { toast(e.message, 'err'); }
+}
+
+async function openHist() {
+  try {
+    const d = await fetch('/api/ai/history').then(r => r.json());
+    const list = $('histList');
+    if (!list) return;
+    list.innerHTML = (d.data || []).map((h, i) => '<div class="hist-item"><div><strong>' + esc(h.title) + '</strong><div class="muted">' + esc(h.slides) + ' slides \u00b7 ' + esc(h.created) + '</div></div><div class="row"><button class="ghost small" data-hist="' + h.id + '">Open</button><button class="ghost small danger" data-hist-del="' + h.id + '">\u2715</button></div></div>').join('') || '<div class="muted">No history yet.</div>';
+    document.querySelectorAll('[data-hist]').forEach(b => b.onclick = () => {
+      const h = (d.data || []).find(x => String(x.id) === b.dataset.hist);
+      if (h) { if (h.slides && h.slides.length) { SLIDES.length = 0; SLIDES.push(...h.slides.slice(0, 12)); idx = 0; renderStage(); renderList(); } closeHist(); }
+    });
+    document.querySelectorAll('[data-hist-del]').forEach(b => b.onclick = () => {
+      fetch('/api/ai/history/delete', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({id: b.dataset.histDel})}).then(() => openHist());
+    });
+    $('aiHistDlg').classList.remove('hidden');
+  } catch (e) { toast(e.message, 'err'); }
+}
+
+async function openPm() {
+  try {
+    const d = await fetch('/api/ai/slides').then(r => r.json());
+    const list = $('pmList');
+    if (!list) return;
+    list.innerHTML = (d.data || []).map((s, i) => '<div class="hist-item"><div><strong>' + esc(s.title) + '</strong><div class="muted">' + esc((s.bullets || []).slice(0, 3).join(' \u00b7 ')) + '</div></div><div class="row"><button class="ghost small" data-pm="' + i + '">Edit</button><button class="ghost small danger" data-pm-del="' + i + '">\u2715</button></div></div>').join('') || '<div class="muted">No slides.</div>';
+    document.querySelectorAll('[data-pm]').forEach(b => b.onclick = () => { go(+b.dataset.pm); closePm(); });
+    document.querySelectorAll('[data-pm-del]').forEach(b => b.onclick = () => { delSlide(); closePm(); });
+    $('aiPm').classList.remove('hidden');
+  } catch (e) { toast(e.message, 'err'); }
+}
+
+function closeHist() { $('aiHistDlg').classList.add('hidden'); }
+function closePm() { $('aiPm').classList.add('hidden'); }
+
+function bind() {
+  $('go').onclick = generate;
+  $('regen').onclick = regenerate;
+  $('prev').onclick = () => go(idx - 1);
+  $('next').onclick = () => go(idx + 1);
+  $('applyEdit').onclick = applyEdit;
+  $('addSlide').onclick = addSlide;
+  $('delSlide').onclick = delSlide;
+  $('bgImage').onclick = background;
+  $('removeBg').onclick = () => { if (SLIDES[idx]) { SLIDES[idx].imageData = null; renderStage(); setStatus('Background removed.', 'ok'); } };
+  $('download').onclick = () => exportFile('pptx');
+  $('excel').onclick = () => exportFile('excel');
+  $('pdf').onclick = () => window.print();
+  $('save').onclick = () => toast('Saved to this workspace.');
+  $('present').onclick = () => { presentation = !presentation; document.body.classList.toggle('present', presentation); renderStage(); };
+  $('more').onclick = () => $('aiMenu').classList.toggle('hidden');
+  $('aiRegen').onclick = regenerate;
+  $('aiPresent').onclick = () => $('present').click();
+  $('aiExportAll').onclick = () => exportFile('pptx');
+  $('aiHist').onclick = openHist;
+  $('closeHist').onclick = closeHist;
+  $('aiPm').onclick = (e) => { if (e.target === $('aiPm')) closePm(); };
+  $('closePm').onclick = closePm;
+  $('aiPmStage').onclick = () => openPm();
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') { closeHist(); closePm(); $('aiMenu').classList.add('hidden'); }
+    if (e.key === 'ArrowRight') go(idx + 1);
+    if (e.key === 'ArrowLeft') go(idx - 1);
+    if (e.key === ' ' && !['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName)) { e.preventDefault(); $('present').click(); }
+  });
+  setInterval(() => { if (document.hidden === false && SLIDES.length && !presentation) {} }, 1000);
+  updateQuota();
+  if (DECK && DECK.slides && DECK.slides.length) { SLIDES.length = 0; SLIDES.push(...DECK.slides.slice(0, 12)); idx = 0; renderStage(); renderList(); }
+}
+
+document.addEventListener('DOMContentLoaded', bind);
+</script>
+</body>
+</html>'''
+
+
+def _ai_slide_content(deck, me):
+    theme = AI_THEMES.get(deck.get('theme', 'Midnight'), AI_THEMES['Midnight'])
+    type_key = deck.get('type', 'Education')
+    aud = (deck.get('audience') or '')
+    aud_opts = AI_AUD.get(type_key, AI_AUD['Education'])
+    default_aud = aud if aud in aud_opts else (aud_opts[0] if aud_opts else '')
+    opts = []
+    for t, desc in AI_TYPES.items():
+        sel = ' selected' if t == type_key else ''
+        opts.append('<option value="%s">%s \u2014 %s</option>' % (esc(t), esc(t), esc(desc)))
+    type_json = ','.join('"%s"' % esc(t) for t in AI_TYPES)
+    theme_json = ','.join('"%s"' % esc(t) for t in AI_THEMES)
+    theme_opts = ['<option value="%s">%s</option>' % (esc(t), esc(t)) for t in AI_THEMES]
+    aud_json = ','.join('"%s"' % esc(a) for a in aud_opts)
+    aud_opts_html = ['<option value="%s">%s</option>' % (esc(a), esc(a)) for a in aud_opts]
+    if default_aud:
+        aud_opts_html = ['<option value="%s">%s</option>' % (esc(a), esc(a)) for a in aud_opts]
+    return AI_PAGE_HTML.replace('__AI_CSS__', AI_SLIDE_CSS).replace(
+        '__ME__', json.dumps({'name': me, 'admin': _ai_admin_only()}, default=str)).replace(
+        '__DECKJSON__', json.dumps(deck, default=str)).replace(
+        '__TYPELIST__', ''.join(opts)).replace(
+        '__THEMEJSON__', ''.join(theme_opts)).replace(
+        '__AUDJSON__', ''.join(aud_opts_html)).replace(
+        '__MODELSJSON__', json.dumps([])).replace(
+        '__STYLEJSON__', json.dumps({'bg1': theme[0], 'bg2': theme[1], 'card': theme[2], 'accent': theme[3], 'ink': theme[4]}))
+
+
+def _ai_deck_prompt(prompt, type_key, aud):
+    return ('Build a practical, presentation-ready deck. Theme: %s. Type: %s. Audience: %s. '
+            'Return a JSON object with keys: title (short deck title), subtitle (one line), emoji (single emoji), '
+            'image (short English photo topic for the cover), notes (presenter notes), slides: an array of exactly '
+            '8-12 slide objects, each with: title (short), emoji (single emoji), image (short English photo topic or ""), '
+            'bullets (3-6 concise strings), notes (optional). Use the requested language for all text. '
+            'Keep bullets short and scannable, no more than 14 words each.') % (type_key, type_key, aud or 'general professionals')
+
+
+@app.route('/ai-slide')
+def ai_slide_page():
+    if not _ai_allowed():
+        return _deny()
+    deck = {'title': 'AI Slide Maker', 'subtitle': 'Generate polished presentation slides from a simple request.', 'emoji': '\U0001F3A0',
+            'image': 'office presentation', 'notes': '', 'lang': _ai_lang({'prompt': ''}), 'theme': 'Midnight',
+            'type': 'Education', 'audience': 'General professionals', 'slides': []}
+    return render_template_string(_ai_slide_content(deck, session.get('name') or session.get('user') or 'User'))
+
+
+@app.route('/api/ai/quota')
+def api_ai_quota():
+    if not _ai_allowed():
+        return jsonify({'allowed': False, 'error': 'Please log in first.'}), 401
+    allowed, used, limit = _ai_quota_left('deck')
+    return jsonify({'allowed': allowed, 'used': used, 'limit': limit})
+
+
+@app.route('/api/ai/generate', methods=['POST'])
+def api_ai_generate():
+    if not _ai_allowed():
+        return jsonify({'error': 'Please log in first.'}), 401
+    allowed, used, limit = _ai_quota_left('deck')
+    if not allowed:
+        return jsonify({'error': 'You have reached your daily creation limit (%d/%d). Try again tomorrow.' % (used, limit)}), 429
+    try:
+        data = request.get_json(force=True) or {}
+    except Exception:
+        return jsonify({'error': 'Invalid request.'}), 400
+    prompt = str(data.get('prompt') or '').strip()[:4000]
+    if not prompt:
+        return jsonify({'error': 'Please describe the deck first.'}), 400
+    type_key = str(data.get('type') or 'Education')
+    if type_key not in AI_TYPES:
+        type_key = 'Education'
+    aud = str(data.get('aud') or 'general professionals')
+    lang = _ai_lang(data)
+    theme = str(data.get('theme') or 'Midnight')
+    if theme not in AI_THEMES:
+        theme = 'Midnight'
+    pics = data.get('pics') is not False
+    system = ('You are an expert presentation designer. Respond only with valid JSON. '
+              'Create clear, original slide content. Use the requested language. Do not include markdown fences.')
+    ask = _ai_deck_prompt(prompt, type_key, aud)
+    deck, err = _ai_json(system, ask)
+    if err:
+        return jsonify({'error': err[1], 'code': err[0].get('code')}), err[1]
+    if not deck or not isinstance(deck.get('slides'), list):
+        return jsonify({'error': 'The AI did not return a valid deck. Please try again.'}), 502
+    deck['type'] = type_key
+    deck['audience'] = aud
+    deck['lang'] = lang
+    deck['theme'] = theme
+    deck['pics'] = pics
+    cleaned = _ai_clean_deck(deck)
+    if not cleaned['slides']:
+        cleaned['slides'] = [{'title': 'Welcome', 'bullets': ['Thank you for this presentation.'], 'image': '', 'emoji': '\u2728'}]
+    _ai_bump('deck')
+    history = {'id': secrets.token_hex(8), 'user_key': session.get('actor_key') or 'X', 'title': cleaned['title'][:150],
+               'slides': len(cleaned['slides']), 'created': _DT.now().strftime('%Y-%m-%d %H:%M'),
+               'data': cleaned, 'lang': lang, 'theme': theme}
+    try:
+        c = sqlite3.connect(DB_NAME)
+        c.execute('INSERT INTO ai_slide_history (id,user_key,title,slides,created,data,lang,theme) VALUES (?,?,?,?,?,?,?,?)',
+                  (history['id'], history['user_key'], history['title'], history['slides'], history['created'],
+                   json.dumps(cleaned, ensure_ascii=False), lang, theme))
+        c.commit()
+        c.close()
+    except Exception:
+        app.logger.exception('could not save AI slide history')
+    return jsonify({'deck': cleaned, 'history': history, 'quota': _ai_quota_left('deck')})
+
+
+@app.route('/api/ai/regen', methods=['POST'])
+def api_ai_regen():
+    if not _ai_allowed():
+        return jsonify({'error': 'Please log in first.'}), 401
+    allowed, used, limit = _ai_quota_left('regen')
+    if not allowed:
+        return jsonify({'error': 'You have reached your daily limit for regenerating slides.'}), 429
+    try:
+        data = request.get_json(force=True) or {}
+    except Exception:
+        return jsonify({'error': 'Invalid request.'}), 400
+    idx = int(data.get('index') or 0)
+    prompt = str(data.get('prompt') or '').strip()[:4000]
+    type_key = str(data.get('type') or 'Education')
+    if type_key not in AI_TYPES:
+        type_key = 'Education'
+    system = 'You are an expert presentation designer. Respond only with valid JSON.'
+    ask = ('Rewrite this one slide in the requested language, keeping it useful and concise. Type: %s. '
+           'Existing slide: %s. Return JSON: {"slides":[{...}]} with one slide object having title, emoji, image, bullets, notes.') % (type_key, prompt[:1200])
+    obj, err = _ai_json(system, ask)
+    if err:
+        return jsonify({'error': err[1], 'code': err[0].get('code')}), err[1]
+    if not obj or not isinstance(obj.get('slides'), list) or not obj['slides']:
+        return jsonify({'error': 'The AI did not return a valid slide.'}), 502
+    _ai_bump('regen')
+    return jsonify({'data': {'slides': [_ai_clean_slide(obj['slides'][0])]}})
+
+
+@app.route('/api/ai/photo', methods=['POST'])
+def api_ai_photo():
+    if not _ai_allowed():
+        return jsonify({'error': 'Please log in first.'}), 401
+    try:
+        data = request.get_json(force=True) or {}
+    except Exception:
+        return jsonify({'error': 'Invalid request.'}), 400
+    prompt = str(data.get('prompt') or 'office presentation')[:500]
+    key = os.getenv('PEXELS_API_KEY')
+    if not key:
+        return jsonify({'error': 'Photos are not configured. Please contact the admin.'}), 503
+    try:
+        r = requests.get('https://api.pexels.com/v1/search', headers={'Authorization': key},
+                         params={'query': prompt, 'per_page': 1, 'orientation': 'landscape'}, timeout=15)
+        r.raise_for_status()
+        photos = r.json().get('photos') or []
+        if not photos:
+            return jsonify({'error': 'No photo found for that topic.'}), 404
+        img = requests.get(photos[0]['src']['large'], timeout=20)
+        img.raise_for_status()
+        return jsonify({'data': base64.b64encode(img.content).decode(), 'prompt': prompt})
+    except Exception as e:
+        app.logger.exception('photo error')
+        return jsonify({'error': 'Could not fetch a photo. Please try another topic.'}), 502
+
+
+@app.route('/api/ai/download')
+def api_ai_download():
+    if not _ai_allowed():
+        return jsonify({'error': 'Please log in first.'}), 401
+    try:
+        data = request.get_json(force=True) or {}
+    except Exception:
+        return jsonify({'error': 'Invalid request.'}), 400
+    deck = data.get('deck') or {}
+    theme = str(data.get('theme') or deck.get('theme') or 'Midnight')
+    if theme not in AI_THEMES:
+        theme = 'Midnight'
+    cleaned = _ai_clean_deck(deck)
+    if not cleaned['slides']:
+        return jsonify({'error': 'There is nothing to download.'}), 400
+    try:
+        out = _ai_build_deck(cleaned, theme, noimg=not cleaned.get('pics', True))
+        return send_file(out, mimetype='application/vnd.openxmlformats-officedocument.presentationml.presentation',
+                         as_attachment=True, download_name='opsnexus-slides.pptx')
+    except Exception as e:
+        app.logger.exception('pptx export failed: %s', e)
+        return jsonify({'error': 'Could not create the PowerPoint file. Please try again.'}), 500
+
+
+@app.route('/api/ai/excel')
+def api_ai_excel():
+    if not _ai_allowed():
+        return jsonify({'error': 'Please log in first.'}), 401
+    try:
+        data = request.get_json(force=True) or {}
+    except Exception:
+        return jsonify({'error': 'Invalid request.'}), 400
+    deck = data.get('deck') or {}
+    cleaned = _ai_clean_deck(deck)
+    if not cleaned['slides']:
+        return jsonify({'error': 'There is nothing to export.'}), 400
+    try:
+        from openpyxl import Workbook
+        from openpyxl.styles import Font, PatternFill, Alignment
+        wb = Workbook()
+        ws = wb.active
+        ws.title = 'Slides'
+        headers = ['Slide #', 'Title', 'Emoji', 'Image topic', 'Bullets', 'Notes']
+        ws.append(headers)
+        for i, s in enumerate(cleaned['slides'], 1):
+            ws.append([i, s.get('title', ''), s.get('emoji', ''), s.get('image', ''), '\n'.join(s.get('bullets', []) or []), s.get('notes', '')])
+        fill = PatternFill('solid', fgColor='1E2A5A')
+        for cell in ws[1]:
+            cell.font = Font(bold=True, color='FFFFFF')
+            cell.fill = fill
+            cell.alignment = Alignment(vertical='center')
+        for row in ws.iter_rows(min_row=2):
+            for cell in row:
+                cell.alignment = Alignment(vertical='top', wrap_text=True)
+        ws.freeze_panes = 'A2'
+        ws.column_dimensions['B'].width = 30
+        ws.column_dimensions['E'].width = 80
+        out = io.BytesIO()
+        wb.save(out)
+        out.seek(0)
+        return send_file(out, mimetype='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+                         as_attachment=True, download_name='opsnexus-slides.xlsx')
+    except Exception as e:
+        app.logger.exception('xlsx export failed: %s', e)
+        return jsonify({'error': 'Could not create the Excel file. Please try again.'}), 500
+
+
+@app.route('/api/ai/history')
+def api_ai_history():
+    if not _ai_allowed():
+        return jsonify({'error': 'Please log in first.'}), 401
+    try:
+        c = sqlite3.connect(DB_NAME)
+        rows = c.execute('SELECT id,title,slides,created FROM ai_slide_history WHERE user_key=? ORDER BY created DESC LIMIT 30',
+                        (session.get('actor_key') or 'X',)).fetchall()
+        c.close()
+        return jsonify({'data': [{'id': r[0], 'title': r[1], 'slides': r[2], 'created': r[3]} for r in rows]})
+    except Exception:
+        return jsonify({'data': []})
+
+
+@app.route('/api/ai/history/delete', methods=['POST'])
+def api_ai_history_delete():
+    if not _ai_allowed():
+        return jsonify({'error': 'Please log in first.'}), 401
+    try:
+        data = request.get_json(force=True) or {}
+        hid = str(data.get('id') or '')
+        c = sqlite3.connect(DB_NAME)
+        c.execute('DELETE FROM ai_slide_history WHERE id=? AND user_key=?', (hid, session.get('actor_key') or 'X'))
+        c.commit()
+        c.close()
+        return jsonify({'ok': True})
+    except Exception:
+        return jsonify({'error': 'Could not delete that history item.'}), 500
+
+
+@app.route('/api/ai/slides')
+def api_ai_slides():
+    if not _ai_allowed():
+        return jsonify({'error': 'Please log in first.'}), 401
+    # The current deck is kept client-side; this endpoint returns the latest history for the slide manager.
+    return api_ai_history()
+
+
+# ===== Dashboard Live API Endpoints =====
+@app.route('/api/dashboard/kpi')
+def api_dashboard_kpi():
+    """Return live KPI data for dashboard cards."""
+    if not session.get('logged_in'):
+        return jsonify({'error': 'unauthorized'}), 401
+    
+    can_mem = perm('members', 'view')
+    can_req = perm('requisitions', 'view')
+    
+    conn = sqlite3.connect(DB_NAME)
+    conn.row_factory = sqlite3.Row
+    
+    # Total members
+    total_members = conn.execute("SELECT COUNT(*) FROM employees").fetchone()[0] if can_mem else 0
+    
+    # Active members (have balance > 0 or used > 0)
+    active_members = conn.execute("SELECT COUNT(*) FROM employees WHERE balance > 0 OR used > 0").fetchone()[0] if can_mem else 0
+    
+    # New members this month
+    current_month = datetime.now().strftime('%Y-%m')
+    new_members = conn.execute(
+        "SELECT COUNT(*) FROM employees WHERE strftime('%Y-%m', created_date) = ?", 
+        (current_month,)
+    ).fetchone()[0] if can_mem else 0
+    
+    # Inactive members
+    inactive_members = total_members - active_members
+    
+    # Budget data
+    total_budget = conn.execute("SELECT COALESCE(SUM(amount), 0) FROM fund_transactions WHERE kind = 'Deposit'").fetchone()[0]
+    total_expenses = conn.execute("SELECT COALESCE(SUM(amount), 0) FROM fund_transactions WHERE kind = 'Expense'").fetchone()[0]
+    total_approved_req = conn.execute("SELECT COALESCE(SUM(amount), 0) FROM requisitions WHERE status = 'Approved'").fetchone()[0]
+    
+    # Monthly expense trend (last 6 months)
+    months = []
+    expense_trend = []
+    for i in range(5, -1, -1):
+        d = datetime.now() - timedelta(days=30*i)
+        month_key = d.strftime('%Y-%m')
+        month_label = d.strftime('%b %Y')
+        months.append(month_label)
+        amt = conn.execute(
+            "SELECT COALESCE(SUM(amount), 0) FROM requisitions WHERE status = 'Approved' AND strftime('%Y-%m', created_date) = ?",
+            (month_key,)
+        ).fetchone()[0]
+        expense_trend.append(amt)
+    
+    # Expense categories (by requisition type)
+    cat_rows = conn.execute("""
+        SELECT type, COALESCE(SUM(amount), 0) as total
+        FROM requisitions
+        WHERE status = 'Approved' AND amount > 0
+        GROUP BY type
+    """).fetchall()
+    categories = [{'type': r['type'], 'total': r['total']} for r in cat_rows]
+    
+    conn.close()
+    
+    return jsonify({
+        'total_members': total_members,
+        'active_members': active_members,
+        'new_members': new_members,
+        'inactive_members': inactive_members,
+        'total_budget': total_budget,
+        'total_expenses': total_expenses + total_approved_req,
+        'expense_trend': expense_trend,
+        'expense_months': months,
+        'categories': categories,
+        'timestamp': datetime.now().isoformat()
+    })
+
+
+@app.route('/api/dashboard/expenses_vs_budget')
+def api_dashboard_expenses_vs_budget():
+    """Return expenses vs budget table data."""
+    if not session.get('logged_in'):
+        return jsonify({'error': 'unauthorized'}), 401
+    
+    can_mem = perm('members', 'view')
+    can_req = perm('requisitions', 'view')
+    
+    conn = sqlite3.connect(DB_NAME)
+    conn.row_factory = sqlite3.Row
+    
+    # Get budget deposits
+    total_budget = conn.execute("SELECT COALESCE(SUM(amount), 0) FROM fund_transactions WHERE kind = 'Deposit'").fetchone()[0]
+    
+    # Get expenses by category (requisition types)
+    cat_rows = conn.execute("""
+        SELECT type, COALESCE(SUM(amount), 0) as total
+        FROM requisitions
+        WHERE status = 'Approved' AND amount > 0
+        GROUP BY type
+    """).fetchall()
+    
+    # Get monthly expenses
+    monthly_rows = conn.execute("""
+        SELECT strftime('%Y-%m', created_date) as month, COALESCE(SUM(amount), 0) as total
+        FROM requisitions
+        WHERE status = 'Approved' AND amount > 0
+        GROUP BY strftime('%Y-%m', created_date)
+        ORDER BY month DESC
+        LIMIT 12
+    """).fetchall()
+    
+    conn.close()
+    
+    return jsonify({
+        'total_budget': total_budget,
+        'categories': [{'type': r['type'], 'total': r['total']} for r in cat_rows],
+        'monthly': [{'month': r['month'], 'total': r['total']} for r in monthly_rows],
+        'timestamp': datetime.now().isoformat()
+    })
+
 
 @app.route('/verify', methods=['GET', 'POST'])
 def verify_otp():
@@ -1944,83 +3179,996 @@ def dashboard():
     if _denied:
         content_area = '<div class="panel"><h3>Access denied</h3><p>You do not have permission to open this section. Please ask the owner for access.</p></div>'
     elif tab == 'overview':
-        chart_js = """
-        <script>
-            const ctx = document.getElementById('financeChart').getContext('2d');
-            const financeChart = new Chart(ctx, {
-                type: 'bar',
-                data: {
-                    labels: ['Current Balance', 'Total Used / Recharged'],
-                    datasets: [{
-                        label: 'Amount in BDT (৳)',
-                        data: [""" + str(total_balance) + """, """ + str(total_used) + """],
-                        backgroundColor: ['rgba(16, 185, 129, 0.7)', 'rgba(37, 99, 235, 0.7)'],
-                        borderColor: ['rgb(16, 185, 129)', 'rgb(37, 99, 235)'],
-                        borderWidth: 1
-                    }]
-                },
-                options: {
-                    responsive: true,
-                    scales: { y: { beginAtZero: true } }
-                }
-            });
-        </script>
-        """
-
+        # Live animated dashboard - will be populated via JS from /api/dashboard/kpi
         content_area = '''
-        <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 20px;">
-            <div>
-                <h2 style="margin: 0; color: #1e293b; font-size: 20px;">Dashboard</h2>
-                <p style="margin: 3px 0 0 0; color: #64748b; font-size: 13px;">Business overview at a glance</p>
+        <!-- Live Dashboard Styles -->
+        <style>
+            /* Dashboard Header Actions */
+            .dashboard-header {
+                display: flex;
+                align-items: center;
+                justify-content: space-between;
+                margin-bottom: 24px;
+                padding-bottom: 16px;
+                border-bottom: 1px solid #e2e8f0;
+                flex-wrap: wrap;
+                gap: 12px;
+            }
+            .dashboard-title h2 {
+                margin: 0;
+                color: #0f172a;
+                font-size: 22px;
+                font-weight: 700;
+            }
+            .dashboard-title p {
+                margin: 4px 0 0 0;
+                color: #64748b;
+                font-size: 13px;
+            }
+            .dashboard-actions {
+                display: flex;
+                align-items: center;
+                gap: 10px;
+            }
+            .btn-action {
+                display: inline-flex;
+                align-items: center;
+                gap: 8px;
+                padding: 8px 16px;
+                border-radius: 8px;
+                font-size: 13px;
+                font-weight: 600;
+                text-decoration: none;
+                cursor: pointer;
+                border: none;
+                transition: all 0.2s ease;
+            }
+            .btn-action.secondary {
+                background: #f1f5f9;
+                color: #475569;
+                border: 1px solid #e2e8f0;
+            }
+            .btn-action.secondary:hover {
+                background: #e2e8f0;
+                color: #334155;
+            }
+            .btn-action.primary {
+                background: linear-gradient(135deg, #2563eb, #1d4ed8);
+                color: white;
+            }
+            .btn-action.primary:hover {
+                background: linear-gradient(135deg, #3b82f6, #2563eb);
+            }
+            .live-indicator {
+                display: inline-flex;
+                align-items: center;
+                gap: 6px;
+                padding: 4px 10px;
+                background: #f0fdf4;
+                border: 1px solid #bbf7d0;
+                border-radius: 20px;
+                font-size: 11px;
+                color: #166534;
+                font-weight: 600;
+            }
+            .live-indicator .dot {
+                width: 6px;
+                height: 6px;
+                background: #22c55e;
+                border-radius: 50%;
+                animation: pulse 2s infinite;
+            }
+            .live-indicator.paused .dot {
+                animation: none;
+                background: #f59e0b;
+            }
+            .live-indicator.error .dot {
+                animation: none;
+                background: #ef4444;
+            }
+            @keyframes pulse {
+                0%, 100% { opacity: 1; transform: scale(1); }
+                50% { opacity: 0.5; transform: scale(1.1); }
+            }
+            @media (prefers-reduced-motion: reduce) {
+                .live-indicator .dot { animation: none; }
+            }
+
+            /* KPI Cards - Animated */
+            .kpi-grid {
+                display: grid;
+                grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+                gap: 20px;
+                margin-bottom: 24px;
+            }
+            .kpi-card {
+                background: #ffffff;
+                border: 1px solid #e2e8f0;
+                border-radius: 12px;
+                padding: 20px;
+                box-shadow: 0 1px 3px rgba(0,0,0,0.04);
+                position: relative;
+                overflow: hidden;
+                opacity: 0;
+                transform: translateY(20px);
+                animation: cardIn 0.5s cubic-bezier(0.2, 0.8, 0.2, 1) forwards;
+            }
+            .kpi-card:nth-child(1) { animation-delay: 0.05s; }
+            .kpi-card:nth-child(2) { animation-delay: 0.1s; }
+            .kpi-card:nth-child(3) { animation-delay: 0.15s; }
+            .kpi-card:nth-child(4) { animation-delay: 0.2s; }
+            .kpi-card:nth-child(5) { animation-delay: 0.25s; }
+            .kpi-card:nth-child(6) { animation-delay: 0.3s; }
+            @keyframes cardIn {
+                to { opacity: 1; transform: translateY(0); }
+            }
+            @media (prefers-reduced-motion: reduce) {
+                .kpi-card { opacity: 1; transform: none; animation: none; }
+            }
+            .kpi-card::before {
+                content: '';
+                position: absolute;
+                top: 0;
+                left: 0;
+                right: 0;
+                height: 3px;
+                background: var(--card-accent, #2563eb);
+            }
+            .kpi-header {
+                display: flex;
+                align-items: center;
+                justify-content: space-between;
+                margin-bottom: 12px;
+            }
+            .kpi-icon {
+                width: 44px;
+                height: 44px;
+                border-radius: 10px;
+                display: flex;
+                align-items: center;
+                justify-content: center;
+                font-size: 20px;
+            }
+            .kpi-label {
+                font-size: 11px;
+                color: #64748b;
+                font-weight: 600;
+                text-transform: uppercase;
+                letter-spacing: 0.5px;
+                margin: 0 0 6px 0;
+            }
+            .kpi-value {
+                font-size: 28px;
+                font-weight: 700;
+                color: #0f172a;
+                line-height: 1.2;
+                font-variant-numeric: tabular-nums;
+            }
+            .kpi-progress {
+                margin-top: 16px;
+            }
+            .kpi-progress-bar {
+                height: 8px;
+                background: #f1f5f9;
+                border-radius: 4px;
+                overflow: hidden;
+            }
+            .kpi-progress-fill {
+                height: 100%;
+                border-radius: 4px;
+                width: 0;
+                transition: width 1.2s cubic-bezier(0.2, 0.8, 0.2, 1);
+                background: var(--progress-color, #2563eb);
+            }
+            .kpi-ring {
+                position: relative;
+                width: 64px;
+                height: 64px;
+            }
+            .kpi-ring svg {
+                transform: rotate(-90deg);
+                width: 100%;
+                height: 100%;
+            }
+            .kpi-ring circle.bg {
+                fill: none;
+                stroke: #e2e8f0;
+                stroke-width: 6;
+            }
+            .kpi-ring circle.fg {
+                fill: none;
+                stroke: var(--ring-color, #2563eb);
+                stroke-width: 6;
+                stroke-linecap: round;
+                stroke-dasharray: 188.5;
+                stroke-dashoffset: 188.5;
+                transition: stroke-dashoffset 1.2s cubic-bezier(0.2, 0.8, 0.2, 1);
+            }
+            .kpi-ring .ring-value {
+                position: absolute;
+                inset: 0;
+                display: flex;
+                flex-direction: column;
+                align-items: center;
+                justify-content: center;
+                pointer-events: none;
+            }
+            .kpi-ring .ring-main {
+                font-size: 16px;
+                font-weight: 700;
+                color: #0f172a;
+            }
+            .kpi-ring .ring-label {
+                font-size: 10px;
+                color: #64748b;
+                text-transform: uppercase;
+                letter-spacing: 0.3px;
+            }
+
+            /* Panel Charts */
+            .charts-grid {
+                display: grid;
+                grid-template-columns: repeat(auto-fit, minmax(380px, 1fr));
+                gap: 20px;
+                margin-bottom: 24px;
+            }
+            .panel-card {
+                background: #ffffff;
+                border: 1px solid #e2e8f0;
+                border-radius: 12px;
+                padding: 20px;
+                box-shadow: 0 1px 3px rgba(0,0,0,0.04);
+                opacity: 0;
+                transform: translateY(20px);
+                animation: cardIn 0.5s cubic-bezier(0.2, 0.8, 0.2, 1) forwards;
+            }
+            .panel-card:nth-child(1) { animation-delay: 0.25s; }
+            .panel-card:nth-child(2) { animation-delay: 0.3s; }
+            .panel-card:nth-child(3) { animation-delay: 0.35s; }
+            .panel-header {
+                display: flex;
+                align-items: center;
+                justify-content: space-between;
+                margin-bottom: 16px;
+            }
+            .panel-title {
+                font-size: 14px;
+                font-weight: 600;
+                color: #1e293b;
+                margin: 0;
+            }
+            .panel-subtitle {
+                font-size: 12px;
+                color: #64748b;
+                margin: 2px 0 0 0;
+            }
+            .panel-chart {
+                position: relative;
+                height: 200px;
+            }
+            
+            /* Expense Trend Bars (Vertical) */
+            .expense-trend-chart {
+                display: flex;
+                align-items: flex-end;
+                justify-content: space-between;
+                height: 160px;
+                gap: 8px;
+                padding: 0 4px 20px;
+            }
+            .trend-bar-wrap {
+                flex: 1;
+                display: flex;
+                flex-direction: column;
+                align-items: center;
+                gap: 8px;
+            }
+            .trend-bar {
+                width: 100%;
+                max-width: 48px;
+                background: linear-gradient(180deg, #2563eb 0%, #3b82f6 100%);
+                border-radius: 4px 4px 0 0;
+                height: 0;
+                transition: height 1s cubic-bezier(0.2, 0.8, 0.2, 1);
+                position: relative;
+                cursor: pointer;
+            }
+            .trend-bar:hover {
+                filter: brightness(1.1);
+            }
+            .trend-bar .bar-value {
+                position: absolute;
+                top: -24px;
+                left: 50%;
+                transform: translateX(-50%);
+                font-size: 10px;
+                font-weight: 600;
+                color: #1e293b;
+                white-space: nowrap;
+                opacity: 0;
+                transition: opacity 0.2s;
+            }
+            .trend-bar:hover .bar-value {
+                opacity: 1;
+            }
+            .trend-label {
+                font-size: 10px;
+                color: #64748b;
+                text-align: center;
+                text-transform: uppercase;
+                letter-spacing: 0.3px;
+                line-height: 1.2;
+                max-width: 60px;
+            }
+
+            /* Category Progress Bars (Horizontal) */
+            .category-list {
+                display: flex;
+                flex-direction: column;
+                gap: 14px;
+            }
+            .category-item {
+                display: flex;
+                flex-direction: column;
+                gap: 6px;
+            }
+            .category-header {
+                display: flex;
+                align-items: center;
+                justify-content: space-between;
+            }
+            .category-name {
+                font-size: 12px;
+                font-weight: 500;
+                color: #334155;
+            }
+            .category-value {
+                font-size: 12px;
+                font-weight: 600;
+                color: #0f172a;
+                font-variant-numeric: tabular-nums;
+            }
+            .category-bar {
+                height: 10px;
+                background: #f1f5f9;
+                border-radius: 5px;
+                overflow: hidden;
+            }
+            .category-fill {
+                height: 100%;
+                border-radius: 5px;
+                width: 0;
+                transition: width 1.2s cubic-bezier(0.2, 0.8, 0.2, 1);
+                background: linear-gradient(90deg, var(--cat-color), var(--cat-color-light));
+            }
+            .category-fill[data-color="0"] { --cat-color: #2563eb; --cat-color-light: #3b82f6; }
+            .category-fill[data-color="1"] { --cat-color: #10b981; --cat-color-light: #34d399; }
+            .category-fill[data-color="2"] { --cat-color: #f59e0b; --cat-color-light: #fbbf24; }
+            .category-fill[data-color="3"] { --cat-color: #ef4444; --cat-color-light: #f87171; }
+            .category-fill[data-color="4"] { --cat-color: #8b5cf6; --cat-color-light: #a78bfa; }
+            .category-fill[data-color="5"] { --cat-color: #ec4899; --cat-color-light: #f472b6; }
+
+            /* Wave Chart (Total Budget) */
+            .wave-chart {
+                height: 180px;
+                position: relative;
+            }
+            .wave-chart svg { width: 100%; height: 100%; }
+
+            /* Expenses vs Budget Section */
+            .evb-section {
+                background: #ffffff;
+                border: 1px solid #e2e8f0;
+                border-radius: 12px;
+                padding: 20px;
+                box-shadow: 0 1px 3px rgba(0,0,0,0.04);
+                opacity: 0;
+                transform: translateY(20px);
+                animation: cardIn 0.5s cubic-bezier(0.2, 0.8, 0.2, 1) forwards;
+                animation-delay: 0.4s;
+            }
+            .evb-header {
+                display: flex;
+                align-items: center;
+                justify-content: space-between;
+                margin-bottom: 16px;
+                flex-wrap: wrap;
+                gap: 12px;
+            }
+            .evb-title {
+                font-size: 15px;
+                font-weight: 600;
+                color: #1e293b;
+                margin: 0;
+            }
+            .evb-summary {
+                display: flex;
+                gap: 20px;
+                font-size: 12px;
+            }
+            .evb-summary-item {
+                display: flex;
+                align-items: center;
+                gap: 6px;
+            }
+            .evb-summary-label { color: #64748b; }
+            .evb-summary-value { font-weight: 600; color: #0f172a; font-variant-numeric: tabular-nums; }
+            .evb-summary-value.expense { color: #ef4444; }
+            .evb-summary-value.budget { color: #10b981; }
+            .evb-summary-value.remaining { color: #f59e0b; }
+            .evb-chart {
+                height: 220px;
+                margin-bottom: 20px;
+            }
+            .evb-table {
+                width: 100%;
+                border-collapse: collapse;
+                font-size: 13px;
+            }
+            .evb-table th,
+            .evb-table td {
+                padding: 12px 10px;
+                border-bottom: 1px solid #e2e8f0;
+                text-align: left;
+            }
+            .evb-table th {
+                background: #f8fafc;
+                color: #475569;
+                font-weight: 600;
+                font-size: 11px;
+                text-transform: uppercase;
+                letter-spacing: 0.5px;
+            }
+            .evb-table tr:last-child td { border-bottom: none; }
+            .evb-table td.category { font-weight: 500; color: #334155; }
+            .evb-table td.amount { color: #ef4444; font-weight: 600; font-variant-numeric: tabular-nums; }
+            .evb-table td.pct { color: #64748b; font-variant-numeric: tabular-nums; }
+            .evb-table td.bar-cell { width: 40%; }
+            .evb-table .mini-bar {
+                height: 8px;
+                background: #f1f5f9;
+                border-radius: 4px;
+                overflow: hidden;
+            }
+            .evb-table .mini-fill {
+                height: 100%;
+                border-radius: 4px;
+                width: 0;
+                transition: width 1s cubic-bezier(0.2, 0.8, 0.2, 1);
+            }
+            .evb-table .mini-fill[data-color="0"] { background: #2563eb; }
+            .evb-table .mini-fill[data-color="1"] { background: #10b981; }
+            .evb-table .mini-fill[data-color="2"] { background: #f59e0b; }
+            .evb-table .mini-fill[data-color="3"] { background: #ef4444; }
+            .evb-table .mini-fill[data-color="4"] { background: #8b5cf6; }
+            .evb-table .mini-fill[data-color="5"] { background: #ec4899; }
+        </style>
+
+        <!-- Dashboard Header -->
+        <div class="dashboard-header">
+            <div class="dashboard-title">
+                <h2>Dashboard</h2>
+                <p>Live business overview &mdash; auto-refreshes every 30s</p>
             </div>
-            <div>
-                <select style="padding: 6px 12px; background: white; font-size: 13px;">
-                    <option>All Time</option>
-                    <option>Today</option>
-                    <option>This Month</option>
-                </select>
+            <div class="dashboard-actions">
+                <span class="live-indicator" id="liveIndicator">
+                    <span class="dot"></span>
+                    <span>Live</span>
+                </span>
+                <button class="btn-action secondary" onclick="refreshDashboard()" id="refreshBtn" title="Refresh now">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 4v6h-6"/><path d="M1 20v-6h6"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>
+                    Refresh
+                </button>
+                <button class="btn-action primary" onclick="printDashboard()" title="Print dashboard">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
+                    Print
+                </button>
+                <button class="btn-action secondary" onclick="openGeneralSettings()" title="General Settings">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+                    Settings
+                </button>
             </div>
         </div>
 
-        <div class="metrics-grid">
-            <a class="metric-card" href="'''+ lnk_members +'''" title="Open details">
-                <div class="metric-icon" style="background: #eff6ff; color: #2563EB;">👥</div>
-                <div class="metric-info">
-                    <h3>TOTAL MEMBERS</h3>
-                    <div class="val">''' + _v_emp + '''</div>
+        <!-- KPI Cards Row -->
+        <div class="kpi-grid" id="kpiGrid">
+            <!-- Active Users (Ring) -->
+            <div class="kpi-card" style="--card-accent: #2563eb; --progress-color: #2563eb; --ring-color: #2563eb;">
+                <div class="kpi-header">
+                    <div class="kpi-icon" style="background: #eff6ff; color: #2563eb;">👥</div>
                 </div>
-            </a>
-            <a class="metric-card" href="'''+ lnk_balance +'''" title="Open details">
-                <div class="metric-icon" style="background: #dcfce7; color: #10b981;">💰</div>
-                <div class="metric-info">
-                    <h3>TOTAL CURRENT BALANCE</h3>
-                    <div class="val" style="color: #10b981;">''' + _v_bal + '''</div>
+                <div class="kpi-label">Active Users</div>
+                <div class="kpi-value" id="kpiActiveUsers">--</div>
+                <div class="kpi-ring" id="activeUsersRing" data-total="0">
+                    <svg viewBox="0 0 64 64">
+                        <circle class="bg" cx="32" cy="32" r="30"></circle>
+                        <circle class="fg" cx="32" cy="32" r="30" style="--ring-color: #2563eb;"></circle>
+                    </svg>
+                    <div class="ring-value">
+                        <span class="ring-main" id="activeRingVal">--</span>
+                        <span class="ring-label">of Total</span>
+                    </div>
                 </div>
-            </a>
-            <a class="metric-card" href="'''+ lnk_used +'''" title="Open details">
-                <div class="metric-icon" style="background: #eff6ff; color: #2563EB;">⚡</div>
-                <div class="metric-info">
-                    <h3>TOTAL USED / RECHARGED</h3>
-                    <div class="val" style="color: #2563EB;">''' + _v_used + '''</div>
+            </div>
+            <!-- New Users (Bar) -->
+            <div class="kpi-card" style="--card-accent: #10b981; --progress-color: #10b981;">
+                <div class="kpi-header">
+                    <div class="kpi-icon" style="background: #dcfce7; color: #10b981;">✨</div>
                 </div>
-            </a>
-            <a class="metric-card" href="'''+ lnk_reqs +'''" title="Open details">
-                <div class="metric-icon" style="background: #fef3c7; color: #f59e0b;">📋</div>
-                <div class="metric-info">
-                    <h3>OFFICE REQUISITIONS</h3>
-                    <div class="val" style="color: #f59e0b;">''' + _v_req + '''</div>
+                <div class="kpi-label">New Users This Month</div>
+                <div class="kpi-value" id="kpiNewUsers">--</div>
+                <div class="kpi-progress">
+                    <div class="kpi-progress-bar">
+                        <div class="kpi-progress-fill" id="newUsersBar" style="--progress-color: #10b981;"></div>
+                    </div>
                 </div>
-            </a>
-        </div>
-        
-        ''' + ('' if not _can_mem else '''<div class="panel">
-            <h3 style="margin-top: 0; font-size: 16px; color: #1e293b;">📊 Financial Overview: Balance vs Used Amount</h3>
-            <p style="color: #64748b; font-size: 13px; margin-bottom: 20px;">Comparison chart showing available balance versus total used/recharged amount across the system.</p>
-            <div style="width: 100%; max-width: 650px; margin: auto;">
-                <canvas id="financeChart" height="130"></canvas>
+            </div>
+            <!-- Deactive Users (Ring) -->
+            <div class="kpi-card" style="--card-accent: #f59e0b; --progress-color: #f59e0b; --ring-color: #f59e0b;">
+                <div class="kpi-header">
+                    <div class="kpi-icon" style="background: #fef3c7; color: #f59e0b;">😴</div>
+                </div>
+                <div class="kpi-label">Deactive Users</div>
+                <div class="kpi-value" id="kpiInactiveUsers">--</div>
+                <div class="kpi-ring" id="inactiveUsersRing" data-total="0">
+                    <svg viewBox="0 0 64 64">
+                        <circle class="bg" cx="32" cy="32" r="30"></circle>
+                        <circle class="fg" cx="32" cy="32" r="30" style="--ring-color: #f59e0b;"></circle>
+                    </svg>
+                    <div class="ring-value">
+                        <span class="ring-main" id="inactiveRingVal">--</span>
+                        <span class="ring-label">of Total</span>
+                    </div>
+                </div>
+            </div>
+            <!-- Total Users (Bar) -->
+            <div class="kpi-card" style="--card-accent: #8b5cf6; --progress-color: #8b5cf6;">
+                <div class="kpi-header">
+                    <div class="kpi-icon" style="background: #f5f3ff; color: #8b5cf6;">📋</div>
+                </div>
+                <div class="kpi-label">Total Users</div>
+                <div class="kpi-value" id="kpiTotalUsers">--</div>
+                <div class="kpi-progress">
+                    <div class="kpi-progress-bar">
+                        <div class="kpi-progress-fill" id="totalUsersBar" style="--progress-color: #8b5cf6;"></div>
+                    </div>
+                </div>
             </div>
         </div>
-        ''') + (chart_js if _can_mem else '')
+
+        <!-- Charts Row -->
+        <div class="charts-grid">
+            <!-- Total Budget (Wave Chart) -->
+            <div class="panel-card">
+                <div class="panel-header">
+                    <div>
+                        <h3 class="panel-title">Total Budget</h3>
+                        <p class="panel-subtitle">Available funds &amp; utilization</p>
+                    </div>
+                </div>
+                <div class="panel-chart wave-chart" id="budgetWaveChart"></div>
+                <div style="display:flex;gap:16px;margin-top:12px;font-size:12px;">
+                    <div class="evb-summary-item"><span class="evb-summary-label">Budget:</span><span class="evb-summary-value budget" id="waveBudget">৳0</span></div>
+                    <div class="evb-summary-item"><span class="evb-summary-label">Used:</span><span class="evb-summary-value expense" id="waveUsed">৳0</span></div>
+                    <div class="evb-summary-item"><span class="evb-summary-label">Remaining:</span><span class="evb-summary-value remaining" id="waveRemaining">৳0</span></div>
+                </div>
+            </div>
+            <!-- Expense Trend (Vertical Bars) -->
+            <div class="panel-card">
+                <div class="panel-header">
+                    <div>
+                        <h3 class="panel-title">Expense Trend</h3>
+                        <p class="panel-subtitle">Monthly approved expenses</p>
+                    </div>
+                </div>
+                <div class="expense-trend-chart" id="expenseTrendChart"></div>
+            </div>
+            <!-- All Expenses By Category (Horizontal Bars) -->
+            <div class="panel-card">
+                <div class="panel-header">
+                    <div>
+                        <h3 class="panel-title">All Expenses By Category</h3>
+                        <p class="panel-subtitle">Approved requisitions by type</p>
+                    </div>
+                </div>
+                <div class="category-list" id="categoryBars"></div>
+            </div>
+        </div>
+
+        <!-- Expenses Vs Budget Section -->
+        <div class="evb-section">
+            <div class="evb-header">
+                <h3 class="evb-title">Expenses Vs Budget</h3>
+                <div class="evb-summary" id="evbSummary">
+                    <div class="evb-summary-item"><span class="evb-summary-label">Total Budget:</span><span class="evb-summary-value budget" id="evbTotalBudget">৳0</span></div>
+                    <div class="evb-summary-item"><span class="evb-summary-label">Total Expenses:</span><span class="evb-summary-value expense" id="evbTotalExpenses">৳0</span></div>
+                    <div class="evb-summary-item"><span class="evb-summary-label">Remaining:</span><span class="evb-summary-value remaining" id="evbRemaining">৳0</span></div>
+                </div>
+            </div>
+            <div class="evb-chart" id="evbChart"></div>
+            <table class="evb-table" id="evbTable">
+                <thead>
+                    <tr>
+                        <th>Category</th>
+                        <th>Expenses</th>
+                        <th>% of Budget</th>
+                        <th>Visual</th>
+                    </tr>
+                </thead>
+                <tbody></tbody>
+            </table>
+        </div>
+
+        <!-- Live Dashboard JavaScript -->
+        <script>
+        (function() {
+            'use strict';
+            
+            // State
+            let refreshInterval = null;
+            let charts = { budgetWave: null, evb: null };
+            let isRefreshing = false;
+            const REFRESH_MS = 30000; // 30 seconds
+            const CURRENCY = '৳';
+            
+            // Utility
+            const $ = (sel, ctx = document) => ctx.querySelector(sel);
+            const $$ = (sel, ctx = document) => Array.from(ctx.querySelectorAll(sel));
+            const fmt = (n) => CURRENCY + (typeof n === 'number' ? n.toLocaleString() : String(n));
+            const fmtNum = (n) => (typeof n === 'number' ? n.toLocaleString() : String(n));
+            
+            // Live indicator
+            function setLiveStatus(status) {
+                const ind = $('#liveIndicator');
+                if (!ind) return;
+                ind.className = 'live-indicator ' + status;
+            }
+            
+            // Animate number count-up
+            function animateValue(el, start, end, duration = 800) {
+                if (!el) return;
+                const startTime = performance.now();
+                function step(now) {
+                    const progress = Math.min((now - startTime) / duration, 1);
+                    const eased = 1 - Math.pow(1 - progress, 3); // easeOutCubic
+                    const val = Math.round(start + (end - start) * eased);
+                    el.textContent = fmtNum(val);
+                    if (progress < 1) requestAnimationFrame(step);
+                }
+                requestAnimationFrame(step);
+            }
+            
+            // Animate progress bar
+            function animateBar(barEl, targetPct) {
+                if (!barEl) return;
+                barEl.style.width = targetPct + '%';
+            }
+            
+            // Animate SVG ring
+            function animateRing(ringEl, pct) {
+                if (!ringEl) return;
+                const circle = ringEl.querySelector('circle.fg');
+                if (!circle) return;
+                const radius = 30;
+                const circumference = 2 * Math.PI * radius;
+                const offset = circumference * (1 - pct / 100);
+                circle.style.strokeDashoffset = offset;
+            }
+            
+            // Build wave chart (SVG)
+            function buildWaveChart(budget, used) {
+                const container = $('#budgetWaveChart');
+                if (!container) return;
+                const remaining = budget - used;
+                const usedPct = budget > 0 ? (used / budget) * 100 : 0;
+                
+                // Simple SVG wave
+                const w = container.clientWidth || 400;
+                const h = 180;
+                const waveHeight = 60;
+                const points = 50;
+                let path = '';
+                for (let i = 0; i <= points; i++) {
+                    const x = (i / points) * w;
+                    const wave = Math.sin((i / points) * Math.PI * 2 + Date.now() / 1000) * (waveHeight * 0.3);
+                    const y = h - waveHeight - (usedPct / 100) * (h - waveHeight * 2) + wave;
+                    path += (i === 0 ? 'M' : 'L') + x + ',' + y;
+                }
+                path += 'L' + w + ',' + h + 'L0,' + h + 'Z';
+                
+                container.innerHTML = '<svg viewBox="0 0 ' + w + ' ' + h + '" preserveAspectRatio="none">' +
+                    '<defs>' +
+                    '<linearGradient id="waveGrad" x1="0" y1="0" x2="0" y2="1">' +
+                    '<stop offset="0%" stop-color="#2563eb" stop-opacity="0.4"/>' +
+                    '<stop offset="100%" stop-color="#2563eb" stop-opacity="0.1"/>' +
+                    '</linearGradient>' +
+                    '</defs>' +
+                    '<path d="' + path + '" fill="url(#waveGrad)"/>' +
+                    '</svg>';
+                
+                // Update summary
+                $('#waveBudget').textContent = fmt(budget);
+                $('#waveUsed').textContent = fmt(used);
+                $('#waveRemaining').textContent = fmt(remaining);
+                
+                // Animate wave
+                let frame = 0;
+                function animateWave() {
+                    if (!container.querySelector('path')) return;
+                    frame++;
+                    let path = '';
+                    for (let i = 0; i <= points; i++) {
+                        const x = (i / points) * w;
+                        const wave = Math.sin((i / points) * Math.PI * 2 + frame * 0.02) * (waveHeight * 0.3);
+                        const y = h - waveHeight - (usedPct / 100) * (h - waveHeight * 2) + wave;
+                        path += (i === 0 ? 'M' : 'L') + x + ',' + y;
+                    }
+                    path += 'L' + w + ',' + h + 'L0,' + h + 'Z';
+                    container.querySelector('path').setAttribute('d', path);
+                    requestAnimationFrame(animateWave);
+                }
+                // Respect reduced motion
+                if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+                    animateWave();
+                }
+            }
+            
+            // Build expense trend vertical bars
+            function buildExpenseTrend(months, values) {
+                const container = $('#expenseTrendChart');
+                if (!container) return;
+                const maxVal = Math.max(...values, 1);
+                
+                container.innerHTML = months.map((month, i) => {
+                    const val = values[i];
+                    const h = maxVal > 0 ? (val / maxVal) * 100 : 0;
+                    return '<div class="trend-bar-wrap">' +
+                        '<div class="trend-bar" style="height: 0;" data-target-h="' + h + '">' +
+                        '<span class="bar-value">' + fmt(val) + '</span>' +
+                        '</div>' +
+                        '<span class="trend-label">' + month + '</span>' +
+                        '</div>';
+                }).join('');
+                
+                // Animate bars
+                setTimeout(() => {
+                    $$('.trend-bar', container).forEach((bar, i) => {
+                        const h = parseFloat(bar.dataset.targetH);
+                        bar.style.height = h + '%';
+                    });
+                }, 50);
+            }
+            
+            // Build category horizontal bars
+            function buildCategoryBars(categories) {
+                const container = $('#categoryBars');
+                if (!container) return;
+                const maxVal = Math.max(...categories.map(c => c.total), 1);
+                
+                container.innerHTML = categories.map((cat, i) => {
+                    const pct = maxVal > 0 ? (cat.total / maxVal) * 100 : 0;
+                    return '<div class="category-item">' +
+                        '<div class="category-header">' +
+                        '<span class="category-name">' + cat.type + '</span>' +
+                        '<span class="category-value">' + fmt(cat.total) + '</span>' +
+                        '</div>' +
+                        '<div class="category-bar">' +
+                        '<div class="category-fill" data-color="' + (i % 6) + '" style="width: 0;"></div>' +
+                        '</div>' +
+                        '</div>';
+                }).join('');
+                
+                // Animate bars
+                setTimeout(() => {
+                    $$('.category-fill', container).forEach((fill, i) => {
+                        const cat = categories[i];
+                        const pct = maxVal > 0 ? (cat.total / maxVal) * 100 : 0;
+                        fill.style.width = pct + '%';
+                    });
+                }, 50);
+            }
+            
+            // Build Expenses vs Budget Chart (Chart.js)
+            function buildEvbChart(data) {
+                const ctx = document.getElementById('evbChart');
+                if (!ctx) return;
+                
+                // Destroy existing
+                if (charts.evb) {
+                    charts.evb.destroy();
+                }
+                
+                const cats = data.categories || [];
+                const labels = cats.map(c => c.type);
+                const values = cats.map(c => c.total);
+                
+                charts.evb = new Chart(ctx, {
+                    type: 'doughnut',
+                    data: {
+                        labels: labels,
+                        datasets: [{
+                            data: values,
+                            backgroundColor: [
+                                '#2563eb', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6', '#ec4899'
+                            ],
+                            borderWidth: 0,
+                            borderRadius: 4,
+                            spacing: 2
+                        }]
+                    },
+                    options: {
+                        responsive: true,
+                        maintainAspectRatio: false,
+                        cutout: '70%',
+                        plugins: {
+                            legend: {
+                                display: false
+                            },
+                            tooltip: {
+                                callbacks: {
+                                    label: (ctx) => ctx.label + ': ' + fmt(ctx.raw)
+                                }
+                            }
+                        },
+                        animation: {
+                            animateRotate: true,
+                            animateScale: true,
+                            duration: 1000,
+                            easing: 'easeOutCubic'
+                        }
+                    }
+                });
+            }
+            
+            // Build EVB Table
+            function buildEvbTable(data) {
+                const tbody = $('#evbTable tbody');
+                if (!tbody) return;
+                
+                const budget = data.total_budget || 0;
+                const cats = data.categories || [];
+                
+                tbody.innerHTML = cats.map((cat, i) => {
+                    const pct = budget > 0 ? ((cat.total / budget) * 100).toFixed(1) : 0;
+                    return '<tr>' +
+                        '<td class="category">' + cat.type + '</td>' +
+                        '<td class="amount">' + fmt(cat.total) + '</td>' +
+                        '<td class="pct">' + pct + '%</td>' +
+                        '<td class="bar-cell">' +
+                        '<div class="mini-bar">' +
+                        '<div class="mini-fill" data-color="' + (i % 6) + '" style="width: 0;"></div>' +
+                        '</div>' +
+                        '</td>' +
+                        '</tr>';
+                }).join('');
+                
+                // Animate mini bars
+                setTimeout(() => {
+                    $$('.mini-fill', tbody).forEach((fill, i) => {
+                        const cat = cats[i];
+                        const pct = budget > 0 ? (cat.total / budget) * 100 : 0;
+                        fill.style.width = pct + '%';
+                    });
+                }, 50);
+            }
+            
+            // Main fetch & render
+            async function fetchDashboard() {
+                if (isRefreshing) return;
+                isRefreshing = true;
+                
+                const btn = $('#refreshBtn');
+                if (btn) btn.disabled = true;
+                
+                try {
+                    setLiveStatus('ok');
+                    
+                    // Fetch KPI data
+                    const kpiRes = await fetch('/api/dashboard/kpi', { credentials: 'same-origin' });
+                    const kpi = await kpiRes.json();
+                    
+                    if (kpi.error) throw new Error(kpi.error);
+                    
+                    // Render KPIs
+                    animateValue($('#kpiActiveUsers'), 0, kpi.active_members || 0);
+                    animateValue($('#kpiNewUsers'), 0, kpi.new_members || 0);
+                    animateValue($('#kpiInactiveUsers'), 0, kpi.inactive_members || 0);
+                    animateValue($('#kpiTotalUsers'), 0, kpi.total_members || 0);
+                    
+                    // Animate rings
+                    const total = kpi.total_members || 1;
+                    const activePct = total > 0 ? ((kpi.active_members || 0) / total) * 100 : 0;
+                    const inactivePct = total > 0 ? ((kpi.inactive_members || 0) / total) * 100 : 0;
+                    setTimeout(() => {
+                        animateRing($('#activeUsersRing'), activePct);
+                        $('#activeRingVal').textContent = fmtNum(kpi.active_members || 0);
+                        animateRing($('#inactiveUsersRing'), inactivePct);
+                        $('#inactiveRingVal').textContent = fmtNum(kpi.inactive_members || 0);
+                    }, 100);
+                    
+                    // Animate bars
+                    const newPct = total > 0 ? ((kpi.new_members || 0) / total) * 100 : 0;
+                    const totalPct = 100; // total is 100% of itself
+                    setTimeout(() => {
+                        animateBar($('#newUsersBar'), newPct);
+                        animateBar($('#totalUsersBar'), totalPct);
+                    }, 100);
+                    
+                    // Charts
+                    buildWaveChart(kpi.total_budget || 0, kpi.total_expenses || 0);
+                    buildExpenseTrend(kpi.expense_months || [], kpi.expense_trend || []);
+                    buildCategoryBars(kpi.categories || []);
+                    
+                    // Fetch EVB data
+                    const evbRes = await fetch('/api/dashboard/expenses_vs_budget', { credentials: 'same-origin' });
+                    const evb = await evbRes.json();
+                    
+                    if (!evb.error) {
+                        // Update EVB summary
+                        $('#evbTotalBudget').textContent = fmt(evb.total_budget || 0);
+                        $('#evbTotalExpenses').textContent = fmt(
+                            evb.categories.reduce((sum, c) => sum + c.total, 0)
+                        );
+                        $('#evbRemaining').textContent = fmt(
+                            (evb.total_budget || 0) - evb.categories.reduce((sum, c) => sum + c.total, 0)
+                        );
+                        
+                        buildEvbChart(evb);
+                        buildEvbTable(evb);
+                    }
+                    
+                    setLiveStatus('ok');
+                } catch (e) {
+                    console.error('Dashboard refresh error:', e);
+                    setLiveStatus('error');
+                } finally {
+                    isRefreshing = false;
+                    if (btn) btn.disabled = false;
+                }
+            }
+            
+            // Public refresh
+            window.refreshDashboard = fetchDashboard;
+            
+            // Print
+            window.printDashboard = function() {
+                window.print();
+            };
+            
+            // Settings
+            window.openGeneralSettings = function() {
+                window.location.href = '/dashboard?tab=settings';
+            };
+            
+            // Auto-refresh
+            function startAutoRefresh() {
+                if (refreshInterval) clearInterval(refreshInterval);
+                refreshInterval = setInterval(fetchDashboard, REFRESH_MS);
+            }
+            function stopAutoRefresh() {
+                if (refreshInterval) clearInterval(refreshInterval);
+                refreshInterval = null;
+            }
+            
+            // Pause when hidden
+            document.addEventListener('visibilitychange', () => {
+                if (document.hidden) stopAutoRefresh();
+                else startAutoRefresh();
+            });
+            
+            // Initial load
+            fetchDashboard();
+            startAutoRefresh();
+            
+            // Cleanup on unload
+            window.addEventListener('beforeunload', () => {
+                stopAutoRefresh();
+                if (charts.budgetWave) charts.budgetWave.destroy();
+                if (charts.evb) charts.evb.destroy();
+            });
+        })();
+        </script>
+        '''
         
     elif tab == 'employees':
         table_rows = ""
@@ -3021,7 +5169,7 @@ def dashboard():
         _uopen = tab in ('users', 'access')
         users_nav_html = ('<a href="/dashboard?tab=users" class="' + ('active' if _uopen else '') + '" aria-expanded="' + ('true' if _uopen else 'false') + '">👤 Users <span>' + ('⌄' if _uopen else '›') + '</span></a>')
         if _uopen:
-            _uitems = [('users', 'User Profile', '👤')]
+            _uitems = [('users', 'User Profile', '👤'), ('ai_slide', 'AI Slide Maker', '✨')]
             if is_owner():
                 _uitems.append(('access', 'Access Control', '🛡️'))
             users_nav_html += '<div class="settings-drawer">' + ''.join(
