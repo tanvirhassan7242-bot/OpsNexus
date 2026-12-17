@@ -202,7 +202,9 @@ def init_db():
             status TEXT NOT NULL DEFAULT 'Active',
             created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
             approved_by TEXT,
-            approved_at DATETIME
+            approved_at DATETIME,
+            daily_limit INTEGER NOT NULL DEFAULT 5,
+            daily_used INTEGER NOT NULL DEFAULT 0
         )
     ''')
     schema_row = cursor.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name='app_users'").fetchone()
@@ -230,6 +232,10 @@ def init_db():
         cursor.execute("ALTER TABLE app_users ADD COLUMN approved_by TEXT")
     if not column_exists(cursor, 'app_users', 'approved_at'):
         cursor.execute("ALTER TABLE app_users ADD COLUMN approved_at DATETIME")
+    if not column_exists(cursor, 'app_users', 'daily_limit'):
+        cursor.execute("ALTER TABLE app_users ADD COLUMN daily_limit INTEGER NOT NULL DEFAULT 5")
+    if not column_exists(cursor, 'app_users', 'daily_used'):
+        cursor.execute("ALTER TABLE app_users ADD COLUMN daily_used INTEGER NOT NULL DEFAULT 0")
     cursor.execute('''
         CREATE TABLE IF NOT EXISTS activity_logs (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -1792,6 +1798,21 @@ def dashboard():
     tab = request.args.get('tab', 'overview')
     theme_key = get_user_theme(session.get('user') or session.get('user_id'))
 
+    # Set daily usage info in session for the logged-in user
+    conn = sqlite3.connect(DB_NAME)
+    conn.row_factory = sqlite3.Row
+    user_row = conn.execute(
+        "SELECT daily_used, daily_limit FROM app_users WHERE user_id=? AND status='Active'",
+        (user_id,)
+    ).fetchone()
+    if user_row:
+        session['daily_used'] = user_row['daily_used']
+        session['daily_limit'] = user_row['daily_limit']
+    else:
+        session['daily_used'] = 0
+        session['daily_limit'] = 5
+    conn.close()
+
     # Escaped versions for safe HTML output
     name_e = esc(name)
     user_id_e = esc(user_id)
@@ -2614,17 +2635,18 @@ def dashboard():
             user_conn = sqlite3.connect(DB_NAME)
             user_conn.row_factory = sqlite3.Row
             user_rows = user_conn.execute(
-                "SELECT id,full_name,user_id,email,role,status,created_at FROM app_users ORDER BY id DESC"
+                "SELECT id,full_name,user_id,email,role,status,created_at,daily_limit,daily_used FROM app_users ORDER BY id DESC"
             ).fetchall()
             user_conn.close()
             rows_html = ''
             for u in user_rows:
                 status = u['status']
                 status_style = 'background:#dcfce7;color:#15803d' if status == 'Active' else ('background:#fef3c7;color:#92400e' if status == 'Pending' else 'background:#fee2e2;color:#b91c1c')
+                daily_info = f'<div style="font-size:11px;color:#64748b">Limit: {u["daily_limit"]}, Used: {u["daily_used"]}</div>' if u["daily_limit"] else ''
                 rows_html += f'''<tr>
                   <td><b>{esc(u["full_name"])}</b></td><td>{esc(u["user_id"])}</td>
                   <td>{esc(u["email"] or "-")}</td><td>{esc('Super Admin' if ADMIN_IDENTIFIER.lower() in ((u["email"] or '').lower(), (u["user_id"] or '').lower()) else u["role"])}</td>
-                  <td><span style="display:inline-block;padding:4px 9px;border-radius:20px;{status_style};font-size:11px;font-weight:700">{esc(status)}</span></td>
+                  <td><span style="display:inline-block;padding:4px 9px;border-radius:20px;{status_style};font-size:11px;font-weight:700">{esc(status)}</span>{daily_info}</td>
                   <td>{esc(u["created_at"])}</td>
                   <td><div class="user-row-menu">
                     <button type="button" class="user-dots" onclick="toggleUserMenu({u['id']})" aria-label="User options">⋮</button>
@@ -2667,7 +2689,7 @@ def dashboard():
             .user-menu .reject-user-action{{color:#b91c1c}}
             @media(max-width:700px){{.users-grid{{grid-template-columns:1fr}}.users-card{{padding:12px}}}}
             </style>
-            <div class="users-toolbar">{'<button type="button" class="add-user-btn" onclick="openUserModal()">＋ Add New User</button>' if perm('users', 'add') else ''}</div>
+            <div class="users-toolbar">{'<button type="button" class="add-user-btn" onclick="openUserModal()">＋ Add New User</button>' if perm('users', 'add') else ''}{'&nbsp;|&nbsp;' + ('<button type="button" class="user-cancel-btn" onclick="resetMyUsage(); return false;">Reset My Usage</button>' if (session.get('role') == 'Admin' or is_owner()) and session.get('logged_in') else '')}</div>
             <div class="users-card">
               <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px">
                 <div><h2 style="margin:0;color:#1e293b;font-size:20px">👤 User Management</h2><p style="margin:4px 0 0;color:#64748b;font-size:13px">Accounts and approval status</p></div>
@@ -2731,7 +2753,37 @@ def dashboard():
               if(!e.target.closest('.user-row-menu'))document.querySelectorAll('.user-menu').forEach(m=>m.classList.remove('show'));
               if(e.target.classList.contains('user-modal-backdrop')){{e.target.classList.remove('show');document.body.style.overflow='';}}
             }});
-            document.addEventListener('keydown',function(e){{if(e.key==='Escape'){{closeUserModal();closeEditUser();}}}});
+            document.addEventListener('keydown',function(e){{if(e.key==='Escape'){{closeUserModal();closeEditUser();});
+            </script>
+            <script>
+            function openUserModal(){{document.getElementById('addUserModal').classList.add('show');document.body.style.overflow='hidden';}}
+            function closeUserModal(){{document.getElementById('addUserModal').classList.remove('show');document.body.style.overflow='';}}
+            function closeEditUser(){{document.getElementById('editUserModal').classList.remove('show');document.body.style.overflow='';}}
+            function openEditUser(id,button){{
+              document.getElementById('editUserId').value=id;
+              document.getElementById('editFullName').value=button.dataset.name;
+              document.getElementById('editLoginId').value=button.dataset.uid;
+              document.getElementById('editEmail').value=button.dataset.email;
+              document.getElementById('editRole').value=button.dataset.role;
+              document.getElementById('editUserModal').classList.add('show');
+              document.body.style.overflow='hidden';
+              document.querySelectorAll('.user-menu').forEach(m=>m.classList.remove('show'));
+            }}
+            function toggleUserMenu(id){{
+              const target=document.getElementById('userMenu'+id);
+              document.querySelectorAll('.user-menu').forEach(m=>{{if(m!==target)m.classList.remove('show');}});
+              target.classList.toggle('show');
+            }}
+            function resetMyUsage(){{ 
+              if(!confirm('Reset your daily usage counter to 0?')) return;
+              fetch('/reset_my_usage', {method: 'POST', credentials: 'same-origin'})
+                .then(r=>r.json())
+                .then(d=>{if(d.ok){Swal.fire({icon:'success',title:'Usage reset',text:'Your daily usage has been reset to 0.',confirmButtonColor:'#2563EB}}); 
+                  document.getElementById('dailyUsage').textContent = '0 / ' + (d.daily_limit||5);}
+                })
+                .catch(()=>Swal.fire({{icon:'error',title:'Error',text:'Failed to reset usage.',confirmButtonColor:#dc2626}}));
+            }}
+            document.addEventListener('keydown',function(e){{if(e.key==='Escape'){{closeUserModal();closeEditUser();});
             </script>'''
     elif tab == 'recycle':
         if role != 'HR':
@@ -3212,8 +3264,78 @@ def reject_user(user_id):
     return redirect(url_for('dashboard', tab='users', success_msg='User request rejected.' if cur.rowcount else 'Pending user was not found.'))
 
 
-@app.route('/delete_user/<int:user_id>', methods=['POST'])
-def delete_user(user_id):
+@app.route('/reset_my_usage', methods=['POST'])
+def reset_my_usage():
+    """Reset the daily usage counter for the logged-in user."""
+    if not session.get('logged_in'):
+        return jsonify({'ok': False})
+    conn = sqlite3.connect(DB_NAME)
+    try:
+        conn.execute("UPDATE app_users SET daily_used=0 WHERE user_id=?", (session.get('user'),))
+        conn.commit()
+        # Get the updated values
+        row = conn.execute(
+            "SELECT daily_used, daily_limit FROM app_users WHERE user_id=?",
+            (session.get('user'),)
+        ).fetchone()
+        daily_used = row['daily_used'] if row else 0
+        daily_limit = row['daily_limit'] if row else 5
+        log_act(conn, f"{session.get('role')} reset daily usage for user {session.get('user')}")
+    finally:
+        conn.close()
+    return jsonify({'ok': True, 'daily_used': daily_used, 'daily_limit': daily_limit})
+
+
+@app.route('/use_decrement', methods=['POST'])
+def use_decrement():
+    """Decrement the daily usage counter for the logged-in user."""
+    if not session.get('logged_in'):
+        return redirect(url_for('login'))
+    conn = sqlite3.connect(DB_NAME)
+    try:
+        conn.execute("UPDATE app_users SET daily_used = daily_used + 1 WHERE user_id=? AND status='Active' AND (daily_used < daily_limit OR daily_limit IS NULL)",
+                     (session.get('user'),))
+        conn.commit()
+    finally:
+        conn.close()
+    return jsonify({'ok': True, 'daily_used': session.get('daily_used', 0) + 1, 'daily_limit': 5})
+
+
+@app.route('/user_usage/<int:user_id>')
+def user_usage(user_id):
+    """Return usage stats for a specific user."""
+    if not session.get('logged_in') or not perm('users', 'view'):
+        return _deny()
+    conn = sqlite3.connect(DB_NAME)
+    try:
+        row = conn.execute(
+            "SELECT user_id, full_name, role, status, daily_limit, daily_used, created_at FROM app_users WHERE id=?",
+            (user_id,)
+        ).fetchone()
+        if row:
+            return jsonify({
+                'user_id': row[0], 'full_name': row[1], 'role': row[2],
+                'status': row[3], 'daily_limit': row[4], 'daily_used': row[5],
+                'created_at': row[6]
+            })
+    finally:
+        conn.close()
+    return jsonify({'error': 'User not found'})
+
+
+@app.route('/users/<int:user_id>/reset_usage', methods=['POST'])
+def reset_user_usage(user_id):
+    """Reset the daily usage counter for a user (HR/owner only)."""
+    if not session.get('logged_in') or not perm('users', 'edit'):
+        return _deny()
+    conn = sqlite3.connect(DB_NAME)
+    try:
+        conn.execute("UPDATE app_users SET daily_used=0 WHERE id=?", (user_id,))
+        conn.commit()
+        log_act(conn, f"HR reset daily usage for user ID {user_id}")
+    finally:
+        conn.close()
+    return redirect(url_for('dashboard', tab='users', success_msg='Daily usage reset for user.'))
     actor_role = session.get('role')
     if not session.get('logged_in') or not perm('users', 'delete'):
         return _deny()
