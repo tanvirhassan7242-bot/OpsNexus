@@ -1,2 +1,6 @@
 Flask
 Werkzeug
+python-pptx
+requests
+openpyxl
+tzdata
