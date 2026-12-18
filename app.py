@@ -1067,8 +1067,14 @@ D3_CSS = '<style id="d3Css">\n.d3-page{--d-acc:var(--t-accent,#2563eb);--d-hov:v
 D3_JS = "<script>(function(){\nif(window.__d3tilt)return;window.__d3tilt=1;\nvar mq=function(q){return window.matchMedia&&window.matchMedia(q).matches};\nif(mq('(prefers-reduced-motion:reduce)')||mq('(hover:none)'))return;\ndocument.addEventListener('mousemove',function(e){\n  var el=e.target.closest?e.target.closest('.d3-tilt'):null; if(!el)return;\n  var r=el.getBoundingClientRect(),x=(e.clientX-r.left)/r.width-.5,y=(e.clientY-r.top)/r.height-.5;\n  el.style.transform='perspective(900px) rotateX('+(-y*6).toFixed(2)+'deg) rotateY('+(x*8).toFixed(2)+'deg) translateY(-4px)';\n},{passive:true});\ndocument.addEventListener('mouseout',function(e){\n  var el=e.target.closest?e.target.closest('.d3-tilt'):null;\n  if(el&&!el.contains(e.relatedTarget))el.style.transform='';\n});\n})();</script>"
 
 
-def d3_hero(icon, title, desc, badge='', dot=False):
+def d3_hero(icon, title, desc, badge='', dot=False, actions='', clean=False):
     """3D hero banner used on top of Members / User Profile / Settings / Reports / Access Control."""
+    if clean:
+        # Clean header banner: keep gradient/border container, drop icon/title/subtitle/badge,
+        # and surface action buttons on the right side of the banner itself.
+        return ('<div class="d3-hero"><div class="d3-hero-in">'
+                '<div class="d3-hero-actions" style="margin-left:auto;display:flex;gap:10px;align-items:center;flex-wrap:wrap">' + actions + '</div>'
+                '</div></div>')
     b = ('<div class="d3-badge">' + ('<i></i>' if dot else '') + esc(badge) + '</div>') if badge else ''
     return ('<div class="d3-hero"><div class="d3-hero-in"><div class="d3-ico">' + icon + '</div>'
             '<div><h2>' + esc(title) + '</h2><p>' + desc + '</p></div>' + b + '</div></div>')
@@ -2154,7 +2160,7 @@ def api_ai_generate():
     ask = _ai_deck_prompt(prompt, type_key, aud)
     deck, err = _ai_json(system, ask)
     if err:
-        return jsonify({'error': err[1], 'code': err[0].get('code')}), err[1]
+        return jsonify({'error': err[0].get('error', 'The AI service is unavailable. Please try again.'), 'code': err[0].get('code')}), err[1]
     if not deck or not isinstance(deck.get('slides'), list):
         return jsonify({'error': 'The AI did not return a valid deck. Please try again.'}), 502
     deck['type'] = type_key
@@ -3190,18 +3196,27 @@ def dashboard():
         popup_action_js = """
         <script>
             document.addEventListener('DOMContentLoaded', function() {
+                // Ensure any stuck modal/backdrop from a previous flow is cleared first
+                document.querySelectorAll('.swal2-backdrop-show, .swal2-container').forEach(function(el){
+                    el.classList.remove('swal2-backdrop-show');
+                });
                 Swal.fire({
                     icon: """ + js_str(p_icon) + """,
                     title: """ + js_str(p_title) + """,
                     text: """ + js_str(p_text) + """,
                     confirmButtonText: 'OK',
                     confirmButtonColor: '""" + p_color + """',
-                    timer: 4000,
-                    timerProgressBar: true
+                    allowOutsideClick: false,
+                    showCloseButton: false
+                }).then(function(res){
+                    if (res && res.dismiss) {
+                        // User dismissed via Esc/backdrop; ensure cleanup anyway
+                        try { Swal.close(); } catch(e) {}
+                    }
+                    const u = new URL(window.location);
+                    u.searchParams.delete('success_msg');
+                    window.history.replaceState({}, '', u);
                 });
-                const u = new URL(window.location);
-                u.searchParams.delete('success_msg');
-                window.history.replaceState({}, '', u);
             });
         </script>
         """
@@ -4486,13 +4501,6 @@ def dashboard():
         '''
 
         content_area = '''
-        <div class="d3-toolbar">
-            <div style="display: flex; gap: 10px; align-items: center;">
-                ''' + filter_button_html + '''
-                ''' + add_button_html + '''
-            </div>
-        </div>
-
         ''' + metrics_cards_html + '''
 
         ''' + add_form_section + '''
@@ -4776,13 +4784,6 @@ def dashboard():
         '''
 
         content_area = '''
-        <div class="d3-toolbar">
-            <div style="display: flex; gap: 10px; align-items: center;">
-                ''' + req_filter_button_html + '''
-                ''' + add_req_btn_html + '''
-            </div>
-        </div>
-
         ''' + req_metrics_cards_html + '''
 
         <div class="panel">
@@ -4871,7 +4872,6 @@ def dashboard():
             .user-menu .reject-user-action{{color:#b91c1c}}
             @media(max-width:700px){{.users-grid{{grid-template-columns:1fr}}.users-card{{padding:12px}}}}
             </style>
-            <div class="users-toolbar">{'<button type="button" class="add-user-btn" onclick="openUserModal()">＋ Add New User</button>' if perm('users', 'add') else ''}</div>
             <div class="users-card">
               <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px">
                 <div><h2 style="margin:0;color:#1e293b;font-size:20px">👤 User Management</h2><p style="margin:4px 0 0;color:#64748b;font-size:13px">Accounts and approval status</p></div>
@@ -5216,7 +5216,14 @@ def dashboard():
         _fund_view = tab == 'settings' and (request.args.get('section') == 'fund' or not perm('settings', 'view')) and perm('fund', 'view')
         _blocked = ('Access denied' in content_area[:400]) and tab != 'access'
         if tab in _D3_HERO and not _fund_view and not _blocked:
-            content_area = d3_hero(*_D3_HERO[tab]) + content_area
+            _hero_actions = ''
+            if tab == 'employees':
+                _hero_actions = filter_button_html + add_button_html
+            if tab == 'requisitions':
+                _hero_actions = req_filter_button_html + add_req_btn_html
+            if tab == 'users' and perm('users', 'add'):
+                _hero_actions = '<button type="button" class="add-user-btn" onclick="openUserModal()" style="background:#fff;color:#2563eb;border:0;border-radius:8px;padding:10px 17px;font-size:14px;font-weight:700;cursor:pointer">\uFF0B Add New User</button>'
+            content_area = d3_hero(*_D3_HERO[tab], actions=_hero_actions, clean=True) + content_area
         content_area = '<div class="d3-page d3-p-' + tab + '">' + content_area + '</div>'
 
     # ---- Sidebar: Users (opens two animated items) and Settings (+ Fund Management) ----
