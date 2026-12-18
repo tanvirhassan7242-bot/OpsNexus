@@ -16,6 +16,7 @@ import hashlib
 import hmac
 import io
 import time
+import requests
 from concurrent.futures import ThreadPoolExecutor
 from functools import lru_cache
 from pptx import Presentation

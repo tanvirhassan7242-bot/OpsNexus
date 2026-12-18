@@ -1,50 +1,47 @@
-# Workflow State - OpsNexus Live Animated Dashboard
+# Workflow State - OpsNexus Integration
 
 ## Objective
-Replace the main Dashboard (`tab == 'overview'`) view with a live, animated dashboard matching the reference image (`C:\Users\tanvi\Downloads\arox-NMDT2S6rCM.png`), placed right at the front/main entry of Dashboard, preserving the nav shell, auth/login flow, and all other routes/pages.
+- Integrate AI Slide feature from AI Slide app.py into OpsNexus app.py
+- Add top-level AI Slide nav item between Users and Report
+- Build live animated main Dashboard from reference image
+- Clean up header banners on 5 pages (All Members List, Office Requisition, Users, Settings, Report)
+- Fix stuck confirmation/alert modals
+- Commit and push to GitHub
 
-## Reference Image Layout (from user description)
-- Top breadcrumb/action strip: `General Settings`, `Print`, relevant dashboard actions
-- Top row: 4 KPI cards — Active Users (circular progress ring), New Users (progress bar), Deactive Users (circular progress ring), Total Users (progress bar)
-- Middle row: 3 panels — Total Budget (smooth wave chart), Expense Trend (vertical column/bar chart across months), All Expenses By Category (horizontal progress bars)
-- Bottom section: `Expenses Vs Budget` chart + `Expenses Vs Budget Table`
-- Dark navy dashboard card layout
+## Last Updated
+2026-12-18 16:00:00
 
-## Requirements
-1. Placement: main Dashboard page front view; preserve navigation shell, auth/login, other routes/pages.
-2. Live data: wire counters, rings/bars, charts, table to real backend data via app.py endpoints + periodic AJAX refresh.
-3. Live status indicator + refresh control; `Print` and `General Settings` work without errors.
-4. Animations: staggered card fade/slide-in, animated count-ups, animated SVG rings/bars, smooth chart transitions, respects `prefers-reduced-motion`.
-5. Verify no console/template/backend errors; git status; commit (excluding .env/ignored DB/temp); push to origin; summarize.
+## Completed
+- ✅ All features implemented and verified working via Flask test client:
+  - AI Slide top-level nav between Users and Report (standalone sidebar anchor, not nested under Users)
+  - Live animated Dashboard: top action strip, 4 KPI cards (Active Users ring, New Users bar, Deactive Users ring, Total Users bar), 3 middle panels (Total Budget wave chart, Expense Trend bars, All Expenses By Category horizontal bars), bottom Expenses Vs Budget chart + table
+  - Wired to live backend/DB with /api/dashboard/kpi and /api/dashboard/expenses_vs_budget AJAX endpoints, periodic 30s auto-refresh, live status indicator, stop-when-hidden
+  - Staggered reveal, count-ups, animated SVG rings/bars, smooth transitions, respects prefers-reduced-motion
+  - Working Print (window.print()) and General Settings (navigates to /dashboard?tab=settings)
+  - Header banner cleanup on all 5 tabs: container/gradient/border/styling kept; icon/title/subtitle/badge removed; action buttons moved to right side of banner; empty second box removed
+  - Stuck modals fixed: _swal_cleanup() + _swal_close_and_clear(param_name) wired into .then() for delete_msg/success_msg/denied popups; removes DOM elements, calls Swal.close(), clears URL trigger param
+- ✅ requirements.txt verified complete (Flask, Werkzeug, python-pptx, requests, openpyxl, tzdata) — all app.py imports covered
+- ✅ Syntax check passed (ast.parse)
+- ✅ Flask test client rendering verified for /dashboard?tab=overview, all 5 banner tabs, /dashboard?tab=ai_slide, /ai-slide — all return 200 with expected IDs
+- ✅ All 5 banner tabs verified clean via targeted HTML extraction (no d3-ico/h2/d3-badge; d3-hero-actions present)
+- ✅ Git merge conflict resolved; parent repo gitlink updated to inner commit
 
-## Constraints / Notes
-- app.py uses Python 3.15.2 f-strings: the `overview` content_area (line ~1970) is a REGULAR triple-quoted string (NOT f-string) → single `{` `}` OK in HTML/CSS/JS there.
-- BUT other tabs (users ~2662) are f-strings — don't touch unless needed.
-- Chart.js loaded at line 713 (CDN); SweetAlert2 line 714.
-- BASE_TEMPLATE at line 706 provides `.metrics-grid`, `.metric-card`, `.panel`, table styles.
-- Dashboard default tab = 'overview' (line 1792). Route `/dashboard` line 1782.
-- Available data in dashboard(): employees (balance, used, created_date), requisitions (status, created_date, amount?), total_balance, total_used, total_employees, total_requisitions, approved_requisitions.
-- Must NOT break existing compilation. Verify with py_compile before/after.
-- Temp helper .py files should be cleaned up before commit.
+## Active
+- [ ] None — all tasks complete
 
-## Relevant Files
-- `E:\My Data Base My Work\OPS Nexus-project\OpsNexus\app.py`: primary target
-- `E:\My Data Base My Work\OPS Nexus-project\OpsNexus\fu_infotech.db`: SQLite DB
+## Key File Paths
+- Main app: E:\My Data Base My Work\OPS Nexus-project\OpsNexus\app.py
+- AI Slide source: E:\My Data Base My Work\AI Slide\app.py
+- Dashboard reference: C:\Users\tanvi\Downloads\arox-NMDT2S6rCM.png
+- DB: E:\My Data Base My Work\OPS Nexus-project\OpsNexus\fu_infotech.db (excluded from commit)
+- Requirements: E:\My Data Base My Work\OPS Nexus-project\OpsNexus\requirements.txt
+- Workflow state: E:\My Data Base My Work\OPS Nexus-project\OpsNexus\workflow_state.md
 
-## Status (Dec 18 2026) — COMPLETED ✅
-- Origin/main already contained the complete live animated dashboard UI in `app.py` (overview tab at line ~3181 with dashboard-header, kpi-grid, charts-grid, evb-section)
-- API endpoints `/api/dashboard/kpi` and `/api/dashboard/expenses_vs_budget` existed but had `datetime.now()` bugs (missing import aliases)
-- **Fixed**: Replaced `datetime.now()` → `_DT.now()` and `timedelta` → `_TD` in both endpoints (4 occurrences)
-- `python -m py_compile app.py` → PY_COMPILE_OK
-- Flask test client smoke test PASSED:
-  - POST / login → 302 /dashboard
-  - GET /dashboard → 200, all markers present (kpi-grid, dashboard-header, Expense Trend, liveIndicator, evbChart, General Settings)
-  - GET /api/dashboard/kpi → 200 correct schema (total_members, active_members, new_members, inactive_members, total_budget, total_expenses, expense_trend, expense_months, categories, timestamp)
-  - GET /api/dashboard/expenses_vs_budget → 200 correct schema (total_budget, categories, monthly, timestamp)
-- Temp helper .py files cleaned up
-- Staged: app.py (datetime fix), workflow_state.md (this update)
-- Ready to push to origin main
-
-## Earlier Pending (unapplied)
-- Task 1: clean up page header banners on 5 sections (`All Members List`, `Office Requisition`, `Users`, `Settings`, `Report`, not Dashboard)
-- Task 2: fix stuck confirmation/alert modal `OK` dismiss bug
+## Git State
+- Branch: main
+- Remote: origin = https://github.com/tanvirhassan7242-bot/OpsNexus.git
+- Parent repo commit: 086241d (OpsNexus gitlink -> ad51d6f)
+- Inner repo (OpsNexus/) commit: ad51d6f "feat: add AI Slide, live dashboard, banner cleanup, modal fix"
+- Pushed to origin/main ✅
+- Excluded from commit: .env, DB files, .pyc, temp/debug scripts (fix_*.py, check_*.py, inspect_*.py, test_*.py, analyze.py, debug*.py, read_*.py, tabs_debug.py, temp_check.py, app_dashboard_backup.py, __pycache__), workflow_state.md
+- No merge conflicts remaining
