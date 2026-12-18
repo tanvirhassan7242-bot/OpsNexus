@@ -3271,6 +3271,27 @@ def dashboard():
         content_area = '''
         <!-- Live Dashboard Styles -->
         <style>
+            /* --- Dashboard theme tokens (follow active OpsNexus theme) --- */
+            /* These map to the theme's --t-* tokens defined by _build_theme_css() on html[data-theme]. */
+            html .d3-page {
+                --dash-bg: var(--t-bg, #f4f6f9);
+                --dash-surface: var(--t-surface, #ffffff);
+                --dash-surface2: var(--t-surface2, #f8fafc);
+                --dash-border: var(--t-border, #e2e8f0);
+                --dash-text: var(--t-text, #1e293b);
+                --dash-text2: var(--t-text2, #475569);
+                --dash-muted: var(--t-muted, #64748b);
+                --dash-accent: var(--t-accent, #2563eb);
+                --dash-accent-hover: var(--t-hover, #1d4ed8);
+                --dash-accent-soft: var(--t-soft, #eff6ff);
+                --dash-shadow: rgba(15, 23, 42, 0.08);
+                --dash-chart-0: var(--t-accent, #2563eb);
+                --dash-chart-1: #10b981;
+                --dash-chart-2: #f59e0b;
+                --dash-chart-3: #ef4444;
+                --dash-chart-4: #8b5cf6;
+                --dash-chart-5: #ec4899;
+            }
             /* Dashboard Header Actions */
             .dashboard-header {
                 display: flex;
@@ -3278,19 +3299,19 @@ def dashboard():
                 justify-content: space-between;
                 margin-bottom: 24px;
                 padding-bottom: 16px;
-                border-bottom: 1px solid #e2e8f0;
+                border-bottom: 1px solid var(--dash-border);
                 flex-wrap: wrap;
                 gap: 12px;
             }
             .dashboard-title h2 {
                 margin: 0;
-                color: #0f172a;
+                color: var(--dash-text);
                 font-size: 22px;
                 font-weight: 700;
             }
             .dashboard-title p {
                 margin: 4px 0 0 0;
-                color: #64748b;
+                color: var(--dash-muted);
                 font-size: 13px;
             }
             .dashboard-actions {
@@ -3312,37 +3333,37 @@ def dashboard():
                 transition: all 0.2s ease;
             }
             .btn-action.secondary {
-                background: #f1f5f9;
-                color: #475569;
-                border: 1px solid #e2e8f0;
+                background: var(--dash-surface2);
+                color: var(--dash-text2);
+                border: 1px solid var(--dash-border);
             }
             .btn-action.secondary:hover {
-                background: #e2e8f0;
-                color: #334155;
+                background: var(--dash-border);
+                color: var(--dash-text);
             }
             .btn-action.primary {
-                background: linear-gradient(135deg, #2563eb, #1d4ed8);
-                color: white;
+                background: linear-gradient(135deg, var(--dash-accent), var(--dash-accent-hover));
+                color: var(--dash-on, #ffffff);
             }
             .btn-action.primary:hover {
-                background: linear-gradient(135deg, #3b82f6, #2563eb);
+                filter: brightness(1.08);
             }
             .live-indicator {
                 display: inline-flex;
                 align-items: center;
                 gap: 6px;
                 padding: 4px 10px;
-                background: #f0fdf4;
-                border: 1px solid #bbf7d0;
+                background: var(--dash-accent-soft);
+                border: 1px solid color-mix(in srgb, var(--dash-accent) 55%, transparent);
                 border-radius: 20px;
                 font-size: 11px;
-                color: #166534;
+                color: var(--dash-head, var(--dash-text));
                 font-weight: 600;
             }
             .live-indicator .dot {
                 width: 6px;
                 height: 6px;
-                background: #22c55e;
+                background: var(--dash-accent);
                 border-radius: 50%;
                 animation: pulse 2s infinite;
             }
@@ -3370,11 +3391,11 @@ def dashboard():
                 margin-bottom: 24px;
             }
             .kpi-card {
-                background: #ffffff;
-                border: 1px solid #e2e8f0;
+                background: var(--dash-surface);
+                border: 1px solid var(--dash-border);
                 border-radius: 12px;
                 padding: 20px;
-                box-shadow: 0 1px 3px rgba(0,0,0,0.04);
+                box-shadow: 0 1px 3px var(--dash-shadow);
                 position: relative;
                 overflow: hidden;
                 opacity: 0;
@@ -3400,7 +3421,7 @@ def dashboard():
                 left: 0;
                 right: 0;
                 height: 3px;
-                background: var(--card-accent, #2563eb);
+                background: var(--dash-card-accent, var(--dash-accent));
             }
             .kpi-header {
                 display: flex;
@@ -3419,7 +3440,7 @@ def dashboard():
             }
             .kpi-label {
                 font-size: 11px;
-                color: #64748b;
+                color: var(--dash-muted);
                 font-weight: 600;
                 text-transform: uppercase;
                 letter-spacing: 0.5px;
@@ -3428,7 +3449,7 @@ def dashboard():
             .kpi-value {
                 font-size: 28px;
                 font-weight: 700;
-                color: #0f172a;
+                color: var(--dash-text);
                 line-height: 1.2;
                 font-variant-numeric: tabular-nums;
             }
@@ -3437,7 +3458,7 @@ def dashboard():
             }
             .kpi-progress-bar {
                 height: 8px;
-                background: #f1f5f9;
+                background: var(--dash-surface2);
                 border-radius: 4px;
                 overflow: hidden;
             }
@@ -3446,7 +3467,7 @@ def dashboard():
                 border-radius: 4px;
                 width: 0;
                 transition: width 1.2s cubic-bezier(0.2, 0.8, 0.2, 1);
-                background: var(--progress-color, #2563eb);
+                background: var(--dash-progress-color, var(--dash-accent));
             }
             .kpi-ring {
                 position: relative;
@@ -3460,12 +3481,12 @@ def dashboard():
             }
             .kpi-ring circle.bg {
                 fill: none;
-                stroke: #e2e8f0;
+                stroke: var(--dash-border);
                 stroke-width: 6;
             }
             .kpi-ring circle.fg {
                 fill: none;
-                stroke: var(--ring-color, #2563eb);
+                stroke: var(--dash-ring-color, var(--dash-accent));
                 stroke-width: 6;
                 stroke-linecap: round;
                 stroke-dasharray: 188.5;
@@ -3484,11 +3505,11 @@ def dashboard():
             .kpi-ring .ring-main {
                 font-size: 16px;
                 font-weight: 700;
-                color: #0f172a;
+                color: var(--dash-text);
             }
             .kpi-ring .ring-label {
                 font-size: 10px;
-                color: #64748b;
+                color: var(--dash-muted);
                 text-transform: uppercase;
                 letter-spacing: 0.3px;
             }
@@ -3501,11 +3522,11 @@ def dashboard():
                 margin-bottom: 24px;
             }
             .panel-card {
-                background: #ffffff;
-                border: 1px solid #e2e8f0;
+                background: var(--dash-surface);
+                border: 1px solid var(--dash-border);
                 border-radius: 12px;
                 padding: 20px;
-                box-shadow: 0 1px 3px rgba(0,0,0,0.04);
+                box-shadow: 0 1px 3px var(--dash-shadow);
                 opacity: 0;
                 transform: translateY(20px);
                 animation: cardIn 0.5s cubic-bezier(0.2, 0.8, 0.2, 1) forwards;
@@ -3522,12 +3543,12 @@ def dashboard():
             .panel-title {
                 font-size: 14px;
                 font-weight: 600;
-                color: #1e293b;
+                color: var(--dash-text);
                 margin: 0;
             }
             .panel-subtitle {
                 font-size: 12px;
-                color: #64748b;
+                color: var(--dash-muted);
                 margin: 2px 0 0 0;
             }
             .panel-chart {
@@ -3554,7 +3575,7 @@ def dashboard():
             .trend-bar {
                 width: 100%;
                 max-width: 48px;
-                background: linear-gradient(180deg, #2563eb 0%, #3b82f6 100%);
+                background: linear-gradient(180deg, var(--dash-chart-0), var(--dash-accent-hover));
                 border-radius: 4px 4px 0 0;
                 height: 0;
                 transition: height 1s cubic-bezier(0.2, 0.8, 0.2, 1);
@@ -3571,7 +3592,7 @@ def dashboard():
                 transform: translateX(-50%);
                 font-size: 10px;
                 font-weight: 600;
-                color: #1e293b;
+                color: var(--dash-text);
                 white-space: nowrap;
                 opacity: 0;
                 transition: opacity 0.2s;
@@ -3581,7 +3602,7 @@ def dashboard():
             }
             .trend-label {
                 font-size: 10px;
-                color: #64748b;
+                color: var(--dash-muted);
                 text-align: center;
                 text-transform: uppercase;
                 letter-spacing: 0.3px;
@@ -3608,17 +3629,17 @@ def dashboard():
             .category-name {
                 font-size: 12px;
                 font-weight: 500;
-                color: #334155;
+                color: var(--dash-text2);
             }
             .category-value {
                 font-size: 12px;
                 font-weight: 600;
-                color: #0f172a;
+                color: var(--dash-text);
                 font-variant-numeric: tabular-nums;
             }
             .category-bar {
                 height: 10px;
-                background: #f1f5f9;
+                background: var(--dash-surface2);
                 border-radius: 5px;
                 overflow: hidden;
             }
@@ -3629,12 +3650,12 @@ def dashboard():
                 transition: width 1.2s cubic-bezier(0.2, 0.8, 0.2, 1);
                 background: linear-gradient(90deg, var(--cat-color), var(--cat-color-light));
             }
-            .category-fill[data-color="0"] { --cat-color: #2563eb; --cat-color-light: #3b82f6; }
-            .category-fill[data-color="1"] { --cat-color: #10b981; --cat-color-light: #34d399; }
-            .category-fill[data-color="2"] { --cat-color: #f59e0b; --cat-color-light: #fbbf24; }
-            .category-fill[data-color="3"] { --cat-color: #ef4444; --cat-color-light: #f87171; }
-            .category-fill[data-color="4"] { --cat-color: #8b5cf6; --cat-color-light: #a78bfa; }
-            .category-fill[data-color="5"] { --cat-color: #ec4899; --cat-color-light: #f472b6; }
+            .category-fill[data-color="0"] { --cat-color: var(--dash-chart-0); --cat-color-light: color-mix(in srgb, var(--dash-chart-0) 65%, var(--dash-surface)); }
+            .category-fill[data-color="1"] { --cat-color: var(--dash-chart-1); --cat-color-light: color-mix(in srgb, var(--dash-chart-1) 65%, var(--dash-surface)); }
+            .category-fill[data-color="2"] { --cat-color: var(--dash-chart-2); --cat-color-light: color-mix(in srgb, var(--dash-chart-2) 65%, var(--dash-surface)); }
+            .category-fill[data-color="3"] { --cat-color: var(--dash-chart-3); --cat-color-light: color-mix(in srgb, var(--dash-chart-3) 65%, var(--dash-surface)); }
+            .category-fill[data-color="4"] { --cat-color: var(--dash-chart-4); --cat-color-light: color-mix(in srgb, var(--dash-chart-4) 65%, var(--dash-surface)); }
+            .category-fill[data-color="5"] { --cat-color: var(--dash-chart-5); --cat-color-light: color-mix(in srgb, var(--dash-chart-5) 65%, var(--dash-surface)); }
 
             /* Wave Chart (Total Budget) */
             .wave-chart {
@@ -3645,11 +3666,11 @@ def dashboard():
 
             /* Expenses vs Budget Section */
             .evb-section {
-                background: #ffffff;
-                border: 1px solid #e2e8f0;
+                background: var(--dash-surface);
+                border: 1px solid var(--dash-border);
                 border-radius: 12px;
                 padding: 20px;
-                box-shadow: 0 1px 3px rgba(0,0,0,0.04);
+                box-shadow: 0 1px 3px var(--dash-shadow);
                 opacity: 0;
                 transform: translateY(20px);
                 animation: cardIn 0.5s cubic-bezier(0.2, 0.8, 0.2, 1) forwards;
@@ -3666,7 +3687,7 @@ def dashboard():
             .evb-title {
                 font-size: 15px;
                 font-weight: 600;
-                color: #1e293b;
+                color: var(--dash-text);
                 margin: 0;
             }
             .evb-summary {
@@ -3679,11 +3700,11 @@ def dashboard():
                 align-items: center;
                 gap: 6px;
             }
-            .evb-summary-label { color: #64748b; }
-            .evb-summary-value { font-weight: 600; color: #0f172a; font-variant-numeric: tabular-nums; }
-            .evb-summary-value.expense { color: #ef4444; }
-            .evb-summary-value.budget { color: #10b981; }
-            .evb-summary-value.remaining { color: #f59e0b; }
+            .evb-summary-label { color: var(--dash-muted); }
+            .evb-summary-value { font-weight: 600; color: var(--dash-text); font-variant-numeric: tabular-nums; }
+            .evb-summary-value.expense { color: var(--dash-chart-3); }
+            .evb-summary-value.budget { color: var(--dash-chart-1); }
+            .evb-summary-value.remaining { color: var(--dash-chart-2); }
             .evb-chart {
                 height: 220px;
                 margin-bottom: 20px;
@@ -3696,25 +3717,25 @@ def dashboard():
             .evb-table th,
             .evb-table td {
                 padding: 12px 10px;
-                border-bottom: 1px solid #e2e8f0;
+                border-bottom: 1px solid var(--dash-border);
                 text-align: left;
             }
             .evb-table th {
-                background: #f8fafc;
-                color: #475569;
+                background: var(--dash-surface2);
+                color: var(--dash-text2);
                 font-weight: 600;
                 font-size: 11px;
                 text-transform: uppercase;
                 letter-spacing: 0.5px;
             }
             .evb-table tr:last-child td { border-bottom: none; }
-            .evb-table td.category { font-weight: 500; color: #334155; }
-            .evb-table td.amount { color: #ef4444; font-weight: 600; font-variant-numeric: tabular-nums; }
-            .evb-table td.pct { color: #64748b; font-variant-numeric: tabular-nums; }
+            .evb-table td.category { font-weight: 500; color: var(--dash-text2); }
+            .evb-table td.amount { color: var(--dash-chart-3); font-weight: 600; font-variant-numeric: tabular-nums; }
+            .evb-table td.pct { color: var(--dash-muted); font-variant-numeric: tabular-nums; }
             .evb-table td.bar-cell { width: 40%; }
             .evb-table .mini-bar {
                 height: 8px;
-                background: #f1f5f9;
+                background: var(--dash-surface2);
                 border-radius: 4px;
                 overflow: hidden;
             }
@@ -3724,12 +3745,12 @@ def dashboard():
                 width: 0;
                 transition: width 1s cubic-bezier(0.2, 0.8, 0.2, 1);
             }
-            .evb-table .mini-fill[data-color="0"] { background: #2563eb; }
-            .evb-table .mini-fill[data-color="1"] { background: #10b981; }
-            .evb-table .mini-fill[data-color="2"] { background: #f59e0b; }
-            .evb-table .mini-fill[data-color="3"] { background: #ef4444; }
-            .evb-table .mini-fill[data-color="4"] { background: #8b5cf6; }
-            .evb-table .mini-fill[data-color="5"] { background: #ec4899; }
+            .evb-table .mini-fill[data-color="0"] { background: var(--dash-chart-0); }
+            .evb-table .mini-fill[data-color="1"] { background: var(--dash-chart-1); }
+            .evb-table .mini-fill[data-color="2"] { background: var(--dash-chart-2); }
+            .evb-table .mini-fill[data-color="3"] { background: var(--dash-chart-3); }
+            .evb-table .mini-fill[data-color="4"] { background: var(--dash-chart-4); }
+            .evb-table .mini-fill[data-color="5"] { background: var(--dash-chart-5); }
         </style>
 
         <!-- Dashboard Header -->
@@ -3761,16 +3782,16 @@ def dashboard():
         <!-- KPI Cards Row -->
         <div class="kpi-grid" id="kpiGrid">
             <!-- Active Users (Ring) -->
-            <div class="kpi-card" style="--card-accent: #2563eb; --progress-color: #2563eb; --ring-color: #2563eb;">
+            <div class="kpi-card" style="--dash-card-accent: var(--dash-chart-0); --dash-progress-color: var(--dash-chart-0); --dash-ring-color: var(--dash-chart-0);">
                 <div class="kpi-header">
-                    <div class="kpi-icon" style="background: #eff6ff; color: #2563eb;">👥</div>
+                    <div class="kpi-icon" style="background: var(--dash-surface2); color: var(--dash-chart-0);">👥</div>
                 </div>
                 <div class="kpi-label">Active Users</div>
                 <div class="kpi-value" id="kpiActiveUsers">--</div>
                 <div class="kpi-ring" id="activeUsersRing" data-total="0">
                     <svg viewBox="0 0 64 64">
                         <circle class="bg" cx="32" cy="32" r="30"></circle>
-                        <circle class="fg" cx="32" cy="32" r="30" style="--ring-color: #2563eb;"></circle>
+                        <circle class="fg" cx="32" cy="32" r="30" style="--dash-ring-color: var(--dash-chart-0);"></circle>
                     </svg>
                     <div class="ring-value">
                         <span class="ring-main" id="activeRingVal">--</span>
@@ -3779,29 +3800,29 @@ def dashboard():
                 </div>
             </div>
             <!-- New Users (Bar) -->
-            <div class="kpi-card" style="--card-accent: #10b981; --progress-color: #10b981;">
+            <div class="kpi-card" style="--dash-card-accent: var(--dash-chart-1); --dash-progress-color: var(--dash-chart-1);">
                 <div class="kpi-header">
-                    <div class="kpi-icon" style="background: #dcfce7; color: #10b981;">✨</div>
+                    <div class="kpi-icon" style="background: var(--dash-surface2); color: var(--dash-chart-1);">✨</div>
                 </div>
                 <div class="kpi-label">New Users This Month</div>
                 <div class="kpi-value" id="kpiNewUsers">--</div>
                 <div class="kpi-progress">
                     <div class="kpi-progress-bar">
-                        <div class="kpi-progress-fill" id="newUsersBar" style="--progress-color: #10b981;"></div>
+                        <div class="kpi-progress-fill" id="newUsersBar" style="--dash-progress-color: var(--dash-chart-1);"></div>
                     </div>
                 </div>
             </div>
             <!-- Deactive Users (Ring) -->
-            <div class="kpi-card" style="--card-accent: #f59e0b; --progress-color: #f59e0b; --ring-color: #f59e0b;">
+            <div class="kpi-card" style="--dash-card-accent: var(--dash-chart-2); --dash-progress-color: var(--dash-chart-2); --dash-ring-color: var(--dash-chart-2);">
                 <div class="kpi-header">
-                    <div class="kpi-icon" style="background: #fef3c7; color: #f59e0b;">😴</div>
+                    <div class="kpi-icon" style="background: var(--dash-surface2); color: var(--dash-chart-2);">😴</div>
                 </div>
                 <div class="kpi-label">Deactive Users</div>
                 <div class="kpi-value" id="kpiInactiveUsers">--</div>
                 <div class="kpi-ring" id="inactiveUsersRing" data-total="0">
                     <svg viewBox="0 0 64 64">
                         <circle class="bg" cx="32" cy="32" r="30"></circle>
-                        <circle class="fg" cx="32" cy="32" r="30" style="--ring-color: #f59e0b;"></circle>
+                        <circle class="fg" cx="32" cy="32" r="30" style="--dash-ring-color: var(--dash-chart-2);"></circle>
                     </svg>
                     <div class="ring-value">
                         <span class="ring-main" id="inactiveRingVal">--</span>
@@ -3810,15 +3831,15 @@ def dashboard():
                 </div>
             </div>
             <!-- Total Users (Bar) -->
-            <div class="kpi-card" style="--card-accent: #8b5cf6; --progress-color: #8b5cf6;">
+            <div class="kpi-card" style="--dash-card-accent: var(--dash-chart-4); --dash-progress-color: var(--dash-chart-4);">
                 <div class="kpi-header">
-                    <div class="kpi-icon" style="background: #f5f3ff; color: #8b5cf6;">📋</div>
+                    <div class="kpi-icon" style="background: var(--dash-surface2); color: var(--dash-chart-4);">📋</div>
                 </div>
                 <div class="kpi-label">Total Users</div>
                 <div class="kpi-value" id="kpiTotalUsers">--</div>
                 <div class="kpi-progress">
                     <div class="kpi-progress-bar">
-                        <div class="kpi-progress-fill" id="totalUsersBar" style="--progress-color: #8b5cf6;"></div>
+                        <div class="kpi-progress-fill" id="totalUsersBar" style="--dash-progress-color: var(--dash-chart-4);"></div>
                     </div>
                 </div>
             </div>
@@ -3967,8 +3988,8 @@ def dashboard():
                 container.innerHTML = '<svg viewBox="0 0 ' + w + ' ' + h + '" preserveAspectRatio="none">' +
                     '<defs>' +
                     '<linearGradient id="waveGrad" x1="0" y1="0" x2="0" y2="1">' +
-                    '<stop offset="0%" stop-color="#2563eb" stop-opacity="0.4"/>' +
-                    '<stop offset="100%" stop-color="#2563eb" stop-opacity="0.1"/>' +
+                    '<stop offset="0%" stop-color="var(--dash-chart-0)" stop-opacity="0.45"/>' +
+                    '<stop offset="100%" stop-color="var(--dash-chart-0)" stop-opacity="0.12"/>' +
                     '</linearGradient>' +
                     '</defs>' +
                     '<path d="' + path + '" fill="url(#waveGrad)"/>' +
@@ -4070,15 +4091,22 @@ def dashboard():
                 const labels = cats.map(c => c.type);
                 const values = cats.map(c => c.total);
                 
+                // Read theme-aware chart colors from computed CSS vars
+                const dashEl = document.querySelector('.d3-page');
+                const comp = dashEl ? getComputedStyle(dashEl) : null;
+                const chartBg = i => {
+                    if (!comp) return ['#2563eb','#10b981','#f59e0b','#ef4444','#8b5cf6','#ec4899'][i];
+                    return comp.getPropertyValue('--dash-chart-' + i).trim() || ['#2563eb','#10b981','#f59e0b','#ef4444','#8b5cf6','#ec4899'][i];
+                };
+                const doughnutColors = cats.map((_, i) => chartBg(i % 6));
+                
                 charts.evb = new Chart(ctx, {
                     type: 'doughnut',
                     data: {
                         labels: labels,
                         datasets: [{
                             data: values,
-                            backgroundColor: [
-                                '#2563eb', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6', '#ec4899'
-                            ],
+                            backgroundColor: doughnutColors,
                             borderWidth: 0,
                             borderRadius: 4,
                             spacing: 2
@@ -4154,6 +4182,7 @@ def dashboard():
                     // Fetch KPI data
                     const kpiRes = await fetch('/api/dashboard/kpi', { credentials: 'same-origin' });
                     const kpi = await kpiRes.json();
+                    window.__lastKpi = kpi;
                     
                     if (kpi.error) throw new Error(kpi.error);
                     
@@ -4190,6 +4219,7 @@ def dashboard():
                     // Fetch EVB data
                     const evbRes = await fetch('/api/dashboard/expenses_vs_budget', { credentials: 'same-origin' });
                     const evb = await evbRes.json();
+                    window.__lastEvb = evb;
                     
                     if (!evb.error) {
                         // Update EVB summary
@@ -4227,7 +4257,40 @@ def dashboard():
             window.openGeneralSettings = function() {
                 window.location.href = '/dashboard?tab=settings';
             };
-            
+
+            // Re-render theme-driven visuals when the active theme changes
+            function rethemeDashboard() {
+                const dashEl = document.querySelector('.d3-page');
+                const comp = dashEl ? getComputedStyle(dashEl) : null;
+
+                // Keep Chart.js defaults in sync with the active theme
+                if (window.Chart && comp) {
+                    const t = comp.getPropertyValue('--dash-text').trim();
+                    const b = comp.getPropertyValue('--dash-border').trim();
+                    if (t) Chart.defaults.color = t;
+                    if (b) Chart.defaults.borderColor = b;
+                }
+
+                // Rebuild charts & SVG so palettes re-read the new theme vars
+                if (window.__lastKpi) {
+                    buildWaveChart(window.__lastKpi.total_budget || 0, window.__lastKpi.total_expenses || 0);
+                    buildExpenseTrend(window.__lastKpi.expense_months || [], window.__lastKpi.expense_trend || []);
+                    buildCategoryBars(window.__lastKpi.categories || []);
+                }
+                if (window.__lastEvb && !window.__lastEvb.error) {
+                    buildEvbChart(window.__lastEvb);
+                    buildEvbTable(window.__lastEvb);
+                }
+            }
+
+            // Theme change hook: MutationObserver on data-theme + storage event
+            (function installThemeWatcher() {
+                const html = document.documentElement;
+                const observer = new MutationObserver(() => rethemeDashboard());
+                observer.observe(html, { attributes: true, attributeFilter: ['data-theme', 'class'] });
+                window.addEventListener('storage', rethemeDashboard);
+            })();
+
             // Auto-refresh
             function startAutoRefresh() {
                 if (refreshInterval) clearInterval(refreshInterval);
