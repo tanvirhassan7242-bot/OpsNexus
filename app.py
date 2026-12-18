@@ -569,10 +569,25 @@ def _build_theme_css():
             t['accent'], t['hover'], t['soft'], t['head'], t['onaccent'], t['inp'], 'dark' if t['dark'] else 'light'))
     # Public theme-adaptive tokens used by the live dashboard (charts/SVG re-sync on theme switch)
     _chart = _chart_palette(k, t)
-    out.append('html[data-theme="%s"]{--bg:%s;--bg-surface:%s;--bg-surface2:%s;--border:%s;--border-in:%s;--text:%s;--text2:%s;--text-muted:%s;--accent:%s;--accent-hover:%s;--accent-soft:%s;--heading:%s;--on-accent:%s;--input:%s;--chart-1:%s;--chart-2:%s;--chart-3:%s;--chart-4:%s;--chart-5:%s}' % (
-            k, t['bg'], t['surface'], t['surface2'], t['border'], t['inborder'], t['text'], t['text2'], t['muted'],
-            t['accent'], t['hover'], t['soft'], t['head'], t['onaccent'], t['inp'],
-            _chart[0], _chart[1], _chart[2], _chart[3], _chart[4]))
+    T = t  # local alias for readability
+    out.append('<html data-theme="%(k)s"> {'  # use real element so CSS variables cascade
+               '--bg:%(bg)s;--bg-surface:%(surface)s;--bg-surface2:%(surface2)s;'
+               '--border:%(border)s;--border-in:%(inborder)s;--text:%(text)s;--text2:%(text2)s;'
+               '--text-muted:%(muted)s;--accent:%(accent)s;--accent-hover:%(hover)s;'
+               '--accent-soft:%(soft)s;--primary:%(primary)s;--warning:%(warning)s;'
+               '--pink:%(pink)s;--cyan:%(cyan)s;--green:%(green)s;--amber:%(amber)s;'
+               '--purple:%(purple)s;--heading:%(head)s;--onaccent:%(onaccent)s;'
+               '--input:%(inp)s;--chart-1:%(c1)s;--chart-2:%(c2)s;--chart-3:%(c3)s;--chart-4:%(c4)s;--chart-5:%(c5)s}'
+               % dict(k=k,
+                      bg=T.get('bg','#f4f6f9'), surface=T.get('surface','#ffffff'), surface2=T.get('surface2','#f8fafc'),
+                      border=T.get('border','#e2e8f0'), inborder=T.get('inborder','#cbd5e1'),
+                      text=T.get('text','#1e293b'), text2=T.get('text2','#475569'), muted=T.get('muted','#64748b'),
+                      accent=T.get('accent','#2563eb'), hover=T.get('hover','#1d4ed8'), soft=T.get('soft','#eff6ff'),
+                      head=T.get('head','#1e293b'), onaccent=T.get('onaccent','#ffffff'), inp=T.get('inp',None),
+                      primary=T.get('primary','#1d4ed8'), warning=T.get('warning','#2563eb'), pink=T.get('pink','#ec4899'),
+                      cyan=T.get('cyan','#06b6d4'), green=T.get('green','#10b981'), amber=T.get('amber','#f59e0b'),
+                      purple=T.get('purple','#8b5cf6'),
+                      c1=_chart[0], c2=_chart[1], c3=_chart[2], c4=_chart[3], c5=_chart[4]))
     def rule(sels, body):
         out.append(P + ':is(' + sels + '){' + body + '}')
     # 2) page structure
@@ -642,11 +657,14 @@ D3_CSS = '<style id="d3Css">\n.d3-page{--d-acc:var(--t-accent,#2563eb);--d-hov:v
 D3_JS = "<script>(function(){\nif(window.__d3tilt)return;window.__d3tilt=1;\nvar mq=function(q){return window.matchMedia&&window.matchMedia(q).matches};\nif(mq('(prefers-reduced-motion:reduce)')||mq('(hover:none)'))return;\ndocument.addEventListener('mousemove',function(e){\n  var el=e.target.closest?e.target.closest('.d3-tilt'):null; if(!el)return;\n  var r=el.getBoundingClientRect(),x=(e.clientX-r.left)/r.width-.5,y=(e.clientY-r.top)/r.height-.5;\n  el.style.transform='perspective(900px) rotateX('+(-y*6).toFixed(2)+'deg) rotateY('+(x*8).toFixed(2)+'deg) translateY(-4px)';\n},{passive:true});\ndocument.addEventListener('mouseout',function(e){\n  var el=e.target.closest?e.target.closest('.d3-tilt'):null;\n  if(el&&!el.contains(e.relatedTarget))el.style.transform='';\n});\n})();</script>"
 
 
-def d3_hero(icon, title, desc, badge='', dot=False):
+def d3_hero(icon, title, desc, badge='', dot=False, toolbar=None):
     """3D hero banner used on top of Members / User Profile / Settings / Reports / Access Control."""
     b = ('<div class="d3-badge">' + ('<i></i>' if dot else '') + esc(badge) + '</div>') if badge else ''
+    toolbar_html = ''
+    if toolbar:
+        toolbar_html = '<div class="d3-toolbar">' + toolbar + '</div>'
     return ('<div class="d3-hero"><div class="d3-hero-in"><div class="d3-ico">' + icon + '</div>'
-            '<div><h2>' + esc(title) + '</h2><p>' + desc + '</p></div>' + b + '</div></div>')
+            '<div><h2>' + esc(title) + '</h2><p>' + desc + '</p></div>' + toolbar_html + b + '</div></div>')
 
 def build_theme_head(key):
     t = THEMES.get(key, THEMES['default'])
@@ -787,7 +805,7 @@ BASE_TEMPLATE = '''
         .user-name-display { font-size: 14px; font-weight: bold; color: #1e293b; display: flex; align-items: center; gap: 6px; justify-content: flex-end; }
         .user-id-display { font-size: 11px; color: #64748b; font-weight: 600; }
         
-        .profile-dropdown { display: none; position: absolute; top: 52px; right: 0; background: #ffffff; min-width: 220px; box-shadow: 0 10px 25px rgba(0,0,0,0.2); border: 1px solid #e2e8f0; border-radius: 8px; overflow: hidden; z-index: 99999; }
+        .profile-dropdown { display: none; position: absolute; top: 52px; right: 0; background: #ffffff; min-width: 220px; box-shadow: 0 10px 25px rgba(0,0,0,0.2); border: 1px solid #e2e8f0; border-radius: 8px; max-height: 400px; overflow-y: auto; z-index: 99999; }
         .profile-dropdown.show { display: block !important; }
         .dropdown-header-info { padding: 15px; background: #1e293b; color: white; border-bottom: 1px solid #334155; }
         .profile-dropdown a { display: flex; align-items: center; gap: 12px; padding: 12px 16px; color: #334155; text-decoration: none; font-size: 14px; transition: background 0.2s; }
@@ -884,7 +902,7 @@ BASE_TEMPLATE = '''
         .dropdown { position: relative; display: inline-block; }
         .dropbtn { background: #f8fafc; color: #475569; width: 32px; height: 32px; font-size: 16px; border: 1px solid #e2e8f0; border-radius: 6px; cursor: pointer; display: flex; align-items: center; justify-content: center; transition: all 0.2s ease; }
         .dropbtn:hover { background: #f1f5f9; color: #1e293b; border-color: #cbd5e1; }
-        .dropdown-content { display: none; position: absolute; right: 0; top: 38px; background-color: #ffffff; min-width: 145px; box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.1), 0 8px 10px -6px rgba(0, 0, 0, 0.1); z-index: 9999; border-radius: 8px; border: 1px solid #e2e8f0; overflow: hidden; padding: 6px; }
+        .dropdown-content { display: none; position: absolute; right: 0; top: 38px; background-color: #ffffff; min-width: 145px; box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.1), 0 8px 10px -6px rgba(0, 0, 0, 0.1); z-index: 9999; border-radius: 8px; border: 1px solid #e2e8f0; max-height: 400px; overflow-y: auto; padding: 6px; }
         .dropdown-content a { color: #334155; padding: 8px 12px; text-decoration: none; display: flex; align-items: center; gap: 10px; font-size: 13px; font-weight: 500; border-radius: 5px; }
         .dropdown-content a:hover { background-color: #f8fafc; color: #2563EB; }
         .dropdown-content a.delete-item { color: #dc2626; }
@@ -1874,11 +1892,16 @@ def dashboard():
         logs = conn.execute("SELECT * FROM activity_logs WHERE actor_key=? ORDER BY id DESC LIMIT 15",
                             (session.get('actor_key') or '-',)).fetchall()
     
-    total_balance = sum(emp['balance'] for emp in employees)
-    total_used = sum(emp['used'] for emp in employees)
+    total_balance = sum(int(emp['balance'] or 0) for emp in employees)
+    total_used = sum(int(emp['used'] or 0) for emp in employees)
     total_employees = len(employees)
     total_requisitions = len(requisitions)
     approved_requisitions = len([r for r in requisitions if r['status'] == 'Approved'])
+
+    # New KPI data: active/inactive/new users (based on balance/used patterns from DB)
+    active_users = len([emp for emp in employees if int(emp['used'] or 0) > 0])
+    new_users = len([emp for emp in employees if int(emp['balance'] or 0) > 0])
+    deactive_users = len([emp for emp in employees if int(emp['used'] or 0) == 0 and int(emp['balance'] or 0) > 0])
     conn.close()
     
     avatar_html = f'<img src="{profile_pic_e}" alt="Profile">' if profile_pic else esc(name[0].upper() if name else '?')
@@ -2649,6 +2672,8 @@ def dashboard():
         if len(requisitions) == 0:
             req_rows = '<tr><td colspan="7" style="text-align: center; color: #64748b;">No requisitions submitted yet.</td></tr>'
         else:
+            # Auto-serial display IDs: #1, #2, ...
+            serial = 1
             for req in requisitions:
                 if req['status'] == "Pending":
                     status_badge = '<span class="badge badge-pending">Pending</span>'
@@ -2689,7 +2714,7 @@ def dashboard():
                 req_rows += f'''
                     <tr>
                         {chk_cell}
-                        <td>#{req['id']}</td>
+                        <td>#{{serial}}</td>
                         <td><b>{esc(req['emp_name'])}</b></td>
                         <td>{esc(req['type'])}</td>
                         <td>{esc(req['details'])}</td>
@@ -2702,7 +2727,8 @@ def dashboard():
                         </td>
                     </tr>
                 '''
-            
+                serial += 1
+
         req_bulk_btn = f'''<button type="button" id="bulkDeleteReqBtn" onclick="submitBulkDelete('bulkDeleteReqForm', 'requisition', 'req-checkbox')" class="btn-danger" style="display: none; padding: 7px 14px; font-weight: bold;">🗑️ Delete Selected</button>''' if perm('requisitions', 'delete') else ""
         master_req_chk = f'<input type="checkbox" id="selectAllReq" onclick="toggleSelectAll(this, \'req-checkbox\', \'bulkDeleteReqBtn\')">' if perm('requisitions', 'delete') else ''
 
@@ -2984,7 +3010,7 @@ def dashboard():
             .user-row-menu{{position:relative;display:inline-block}}
             .user-dots{{border:0;background:transparent;border-radius:6px;font-size:23px;line-height:25px;cursor:pointer;padding:3px 10px;color:#475569}}
             .user-dots:hover{{background:#eff6ff}}
-            .user-menu{{display:none;position:absolute;right:0;top:32px;min-width:155px;background:#fff;border:1px solid #e2e8f0;border-radius:8px;box-shadow:0 8px 24px #0f172a22;z-index:20;padding:5px}}
+            .user-menu{{display:none;position:absolute;right:0;top:32px;min-width:155px;background:#fff;border:1px solid #e2e8f0;border-radius:8px;box-shadow:0 8px 24px #0f172a22;z-index:20;padding:5px;max-height:400px;overflow-y:auto}}
             .user-menu.show{{display:block}}
             .user-menu button{{width:100%;text-align:left;padding:9px 10px;border:0;background:#fff;border-radius:5px;cursor:pointer;color:#334155;font-size:13px}}
             .user-menu button:hover{{background:#f1f5f9}}
@@ -3315,28 +3341,30 @@ def dashboard():
         .setting-field{{margin-bottom:18px}}
         .setting-field>label{{display:block;font-size:13px;font-weight:600;margin-bottom:7px;color:#334155}}
         .setting-field input:not([type=checkbox]),.setting-field textarea{{width:100%;padding:11px 12px;border:1px solid #cbd5e1;border-radius:7px;background:#fff}}
-        .settings-extra{{margin-top:18px;font-size:13px}}
         @media(max-width:800px){{.settings-form{{padding:18px}}}}
         </style>
         <div class="settings-form">
             <h3>{esc(section[1])}</h3>
             <form method="POST" action="/save_settings?section={section[0]}">{fields}<button type="submit">Save Changes</button></form>
-            <div class="settings-extra">{extra}</div>
         </div>'''
 
     # ---- 3D page chrome: hero banner + theme-aware wrapper for Members / User Profile / Settings / Reports / Access ----
     _D3_HERO = {
-        'employees': ('👥', 'All Members List', 'Member list, balance and recharge. Add members, update balances and print records.', 'Members'),
-        'requisitions': ('📋', 'Office Requisition', 'Submit new requisitions, then approve, reject or print them. Every request is tracked here.', 'Requisitions'),
-        'users': ('👤', 'User Profile', 'User accounts, roles and approvals. Create, edit and manage who can sign in.', 'Accounts'),
-        'reports': ('📑', 'Reports', 'Open a folder to view a report. Every report can be printed on paper (A4).', 'Print ready'),
-        'settings': ('⚙️', 'Settings', 'Manage your system preferences, backup and export.', 'System'),
+        'employees': ('👥', 'All Members List', 'Member list, balance and recharge. Add members, update balances and print records.', 'Members', 'Add Member'),
+        'requisitions': ('📋', 'Office Requisition', 'Submit new requisitions, then approve, reject or print them. Every request is tracked here.', 'Requisitions', 'New Req'),
+        'users': ('👤', 'User Profile', 'User accounts, roles and approvals. Create, edit and manage who can sign in.', 'Accounts', 'Add User'),
+        'reports': ('📑', 'Reports', 'Open a folder to view a report. Every report can be printed on paper (A4).', 'Print ready', 'Refresh'),
+        'settings': ('⚙️', 'Settings', 'Manage your system preferences, backup and export.', 'System', None),
     }
     if tab in ('employees', 'requisitions', 'users', 'reports', 'settings', 'access'):
         _fund_view = tab == 'settings' and (request.args.get('section') == 'fund' or not perm('settings', 'view')) and perm('fund', 'view')
         _blocked = ('Access denied' in content_area[:400]) and tab != 'access'
         if tab in _D3_HERO and not _fund_view and not _blocked:
-            content_area = d3_hero(*_D3_HERO[tab]) + content_area
+            icon, title, desc, section, toolbar_label = _D3_HERO[tab]
+            toolbar_btn = ''
+            if toolbar_label:
+                toolbar_btn = f'<button type="button" class="btn-small" style="margin-bottom:4px">{toolbar_label}</button>'
+            content_area = d3_hero(icon, title, desc, badge='', dot=False, toolbar=toolbar_btn) + content_area
         content_area = '<div class="d3-page d3-p-' + tab + '">' + content_area + '</div>'
 
     # ---- Sidebar: Users (opens two animated items) and Settings (+ Fund Management) ----
