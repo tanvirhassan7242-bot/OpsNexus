@@ -3217,6 +3217,10 @@ def dashboard():
         popup_action_js = """
         <script>
             document.addEventListener('DOMContentLoaded', function() {
+                // Ensure any stuck modal/backdrop from a previous flow is cleared first
+                document.querySelectorAll('.swal2-backdrop-show, .swal2-container').forEach(function(el){
+                    el.classList.remove('swal2-backdrop-show');
+                });
                 Swal.fire({
                     icon: """ + js_str(p_icon) + """,
                     title: """ + js_str(p_title) + """,
