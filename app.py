@@ -196,6 +196,27 @@ def popup_info(msg):
     return 'success', 'Success!', m
 
 
+def _swal_cleanup():
+    """Remove any leftover SweetAlert2 modals/backdrops from the DOM so they never stick."""
+    return """
+        try {
+            document.querySelectorAll('.swal2-container, .swal2-backdrop, [class*="swal2-"]').forEach(function(el){
+                if (el && el.parentNode) el.parentNode.removeChild(el);
+            });
+        } catch(e) {}
+        try { Swal.close(); } catch(e) {}
+"""
+
+
+def _swal_close_and_clear(param_name):
+    """Close modal, strip backdrop from DOM, clear URL trigger param, and stop re-showing."""
+    return _swal_cleanup() + """
+        const u = new URL(window.location);
+        u.searchParams.delete('""" + param_name + """');
+        window.history.replaceState({}, '', u);
+"""
+
+
 def to_int(value, default=0):
     try:
         return int(str(value).strip())
@@ -1067,8 +1088,14 @@ D3_CSS = '<style id="d3Css">\n.d3-page{--d-acc:var(--t-accent,#2563eb);--d-hov:v
 D3_JS = "<script>(function(){\nif(window.__d3tilt)return;window.__d3tilt=1;\nvar mq=function(q){return window.matchMedia&&window.matchMedia(q).matches};\nif(mq('(prefers-reduced-motion:reduce)')||mq('(hover:none)'))return;\ndocument.addEventListener('mousemove',function(e){\n  var el=e.target.closest?e.target.closest('.d3-tilt'):null; if(!el)return;\n  var r=el.getBoundingClientRect(),x=(e.clientX-r.left)/r.width-.5,y=(e.clientY-r.top)/r.height-.5;\n  el.style.transform='perspective(900px) rotateX('+(-y*6).toFixed(2)+'deg) rotateY('+(x*8).toFixed(2)+'deg) translateY(-4px)';\n},{passive:true});\ndocument.addEventListener('mouseout',function(e){\n  var el=e.target.closest?e.target.closest('.d3-tilt'):null;\n  if(el&&!el.contains(e.relatedTarget))el.style.transform='';\n});\n})();</script>"
 
 
-def d3_hero(icon, title, desc, badge='', dot=False):
+def d3_hero(icon, title, desc, badge='', dot=False, actions='', clean=False):
     """3D hero banner used on top of Members / User Profile / Settings / Reports / Access Control."""
+    if clean:
+        # Clean header banner: keep gradient/border container, drop icon/title/subtitle/badge,
+        # and surface action buttons on the right side of the banner itself.
+        return ('<div class="d3-hero"><div class="d3-hero-in">'
+                '<div class="d3-hero-actions" style="margin-left:auto;display:flex;gap:10px;align-items:center;flex-wrap:wrap">' + actions + '</div>'
+                '</div></div>')
     b = ('<div class="d3-badge">' + ('<i></i>' if dot else '') + esc(badge) + '</div>') if badge else ''
     return ('<div class="d3-hero"><div class="d3-hero-in"><div class="d3-ico">' + icon + '</div>'
             '<div><h2>' + esc(title) + '</h2><p>' + desc + '</p></div>' + b + '</div></div>')
@@ -2154,7 +2181,7 @@ def api_ai_generate():
     ask = _ai_deck_prompt(prompt, type_key, aud)
     deck, err = _ai_json(system, ask)
     if err:
-        return jsonify({'error': err[1], 'code': err[0].get('code')}), err[1]
+        return jsonify({'error': err[0].get('error', 'The AI service is unavailable. Please try again.'), 'code': err[0].get('code')}), err[1]
     if not deck or not isinstance(deck.get('slides'), list):
         return jsonify({'error': 'The AI did not return a valid deck. Please try again.'}), 502
     deck['type'] = type_key
@@ -3167,6 +3194,7 @@ def dashboard():
         badge_class = 'badge-admin'
 
     popup_action_js = ""
+
     if delete_msg:
         popup_action_js = """
         <script>
@@ -3177,10 +3205,9 @@ def dashboard():
                     icon: 'success',
                     confirmButtonText: 'OK',
                     confirmButtonColor: '#2563EB'
+                }).then(function() {
+                    """ + _swal_close_and_clear('delete_msg') + """
                 });
-                const u = new URL(window.location);
-                u.searchParams.delete('delete_msg');
-                window.history.replaceState({}, '', u);
             });
         </script>
         """
@@ -3196,12 +3223,11 @@ def dashboard():
                     text: """ + js_str(p_text) + """,
                     confirmButtonText: 'OK',
                     confirmButtonColor: '""" + p_color + """',
-                    timer: 4000,
-                    timerProgressBar: true
+                    allowOutsideClick: false,
+                    showCloseButton: false
+                }).then(function() {
+                    """ + _swal_close_and_clear('success_msg') + """
                 });
-                const u = new URL(window.location);
-                u.searchParams.delete('success_msg');
-                window.history.replaceState({}, '', u);
             });
         </script>
         """
@@ -3210,8 +3236,9 @@ def dashboard():
         popup_action_js = """
         <script>
             document.addEventListener('DOMContentLoaded', function() {
-                Swal.fire({icon: 'error', title: 'Access denied', text: 'You do not have permission to do that. Please ask the owner for access.', confirmButtonText: 'OK', confirmButtonColor: '#dc2626'});
-                const u = new URL(window.location); u.searchParams.delete('denied'); window.history.replaceState({}, '', u);
+                Swal.fire({icon: 'error', title: 'Access denied', text: 'You do not have permission to do that. Please ask the owner for access.', confirmButtonText: 'OK', confirmButtonColor: '#dc2626'}).then(function() {
+                    """ + _swal_close_and_clear('denied') + """
+                });
             });
         </script>
         """
@@ -4486,13 +4513,6 @@ def dashboard():
         '''
 
         content_area = '''
-        <div class="d3-toolbar">
-            <div style="display: flex; gap: 10px; align-items: center;">
-                ''' + filter_button_html + '''
-                ''' + add_button_html + '''
-            </div>
-        </div>
-
         ''' + metrics_cards_html + '''
 
         ''' + add_form_section + '''
@@ -4776,13 +4796,6 @@ def dashboard():
         '''
 
         content_area = '''
-        <div class="d3-toolbar">
-            <div style="display: flex; gap: 10px; align-items: center;">
-                ''' + req_filter_button_html + '''
-                ''' + add_req_btn_html + '''
-            </div>
-        </div>
-
         ''' + req_metrics_cards_html + '''
 
         <div class="panel">
@@ -4871,7 +4884,6 @@ def dashboard():
             .user-menu .reject-user-action{{color:#b91c1c}}
             @media(max-width:700px){{.users-grid{{grid-template-columns:1fr}}.users-card{{padding:12px}}}}
             </style>
-            <div class="users-toolbar">{'<button type="button" class="add-user-btn" onclick="openUserModal()">＋ Add New User</button>' if perm('users', 'add') else ''}</div>
             <div class="users-card">
               <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px">
                 <div><h2 style="margin:0;color:#1e293b;font-size:20px">👤 User Management</h2><p style="margin:4px 0 0;color:#64748b;font-size:13px">Accounts and approval status</p></div>
@@ -5146,6 +5158,16 @@ def dashboard():
     elif tab == 'theme':
         content_area = theme_picker_html(theme_key)
 
+    elif tab == 'ai_slide':
+        if not _ai_allowed():
+            content_area = '<div class="panel"><h3>Access denied</h3><p>You do not have permission to access AI Slide Maker.</p></div>'
+        else:
+            # Reuse the existing ai_slide_page logic but embed in dashboard
+            deck = {'title': 'AI Slide Maker', 'subtitle': 'Generate polished presentation slides from a simple request.', 'emoji': '\U0001F3A0',
+                    'image': 'office presentation', 'notes': '', 'lang': _ai_lang({'prompt': ''}), 'theme': 'Midnight',
+                    'type': 'Education', 'audience': 'General professionals', 'slides': []}
+            content_area = _ai_slide_content(deck, session.get('name') or session.get('user') or 'User')
+
     elif tab == 'reports':
         if not perm('reports', 'view'):
             content_area = '<div class="panel"><h3>Access denied</h3></div>'
@@ -5216,7 +5238,14 @@ def dashboard():
         _fund_view = tab == 'settings' and (request.args.get('section') == 'fund' or not perm('settings', 'view')) and perm('fund', 'view')
         _blocked = ('Access denied' in content_area[:400]) and tab != 'access'
         if tab in _D3_HERO and not _fund_view and not _blocked:
-            content_area = d3_hero(*_D3_HERO[tab]) + content_area
+            _hero_actions = ''
+            if tab == 'employees':
+                _hero_actions = filter_button_html + add_button_html
+            if tab == 'requisitions':
+                _hero_actions = req_filter_button_html + add_req_btn_html
+            if tab == 'users' and perm('users', 'add'):
+                _hero_actions = '<button type="button" class="add-user-btn" onclick="openUserModal()" style="background:#fff;color:#2563eb;border:0;border-radius:8px;padding:10px 17px;font-size:14px;font-weight:700;cursor:pointer">\uFF0B Add New User</button>'
+            content_area = d3_hero(*_D3_HERO[tab], actions=_hero_actions, clean=True) + content_area
         content_area = '<div class="d3-page d3-p-' + tab + '">' + content_area + '</div>'
 
     # ---- Sidebar: Users (opens two animated items) and Settings (+ Fund Management) ----
@@ -5225,7 +5254,7 @@ def dashboard():
         _uopen = tab in ('users', 'access')
         users_nav_html = ('<a href="/dashboard?tab=users" class="' + ('active' if _uopen else '') + '" aria-expanded="' + ('true' if _uopen else 'false') + '">👤 Users <span>' + ('⌄' if _uopen else '›') + '</span></a>')
         if _uopen:
-            _uitems = [('users', 'User Profile', '👤'), ('ai_slide', 'AI Slide Maker', '✨')]
+            _uitems = [('users', 'User Profile', '👤')]
             if is_owner():
                 _uitems.append(('access', 'Access Control', '🛡️'))
             users_nav_html += '<div class="settings-drawer">' + ''.join(
@@ -5295,6 +5324,7 @@ def dashboard():
             {('<a href="/dashboard?tab=requisitions" class="' + ('active' if tab == 'requisitions' else '') + '">📋 Office Requisition <span>›</span></a>') if _can_req else ''}
             {users_nav_html}
             {settings_nav_html}
+            {('<a href="/dashboard?tab=ai_slide" class="' + ('active' if tab == 'ai_slide' else '') + '">✨ AI Slide <span>›</span></a>') if _ai_allowed() else ''}
             {('<a href="/dashboard?tab=reports" class="' + ('active' if tab == 'reports' else '') + '">📑 Report <span>›</span></a>') if perm('reports', 'view') else ''}
         </div>
         <div class="main-content">
