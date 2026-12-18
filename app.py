@@ -3278,6 +3278,7 @@ def dashboard():
                 --dash-surface: var(--t-surface, #ffffff);
                 --dash-surface2: var(--t-surface2, #f8fafc);
                 --dash-border: var(--t-border, #e2e8f0);
+                --dash-inborder: var(--t-inborder, #cbd5e1);
                 --dash-text: var(--t-text, #1e293b);
                 --dash-text2: var(--t-text2, #475569);
                 --dash-muted: var(--t-muted, #64748b);
@@ -3285,6 +3286,8 @@ def dashboard():
                 --dash-accent-hover: var(--t-hover, #1d4ed8);
                 --dash-accent-soft: var(--t-soft, #eff6ff);
                 --dash-shadow: rgba(15, 23, 42, 0.08);
+                --dash-on: var(--t-onaccent, #ffffff);
+                --dash-head: var(--t-head, var(--t-text));
                 --dash-chart-0: var(--t-accent, #2563eb);
                 --dash-chart-1: #10b981;
                 --dash-chart-2: #f59e0b;
@@ -3369,11 +3372,11 @@ def dashboard():
             }
             .live-indicator.paused .dot {
                 animation: none;
-                background: #f59e0b;
+                background: var(--dash-chart-2, #f59e0b);
             }
             .live-indicator.error .dot {
                 animation: none;
-                background: #ef4444;
+                background: var(--dash-chart-3, #ef4444);
             }
             @keyframes pulse {
                 0%, 100% { opacity: 1; transform: scale(1); }
@@ -4344,7 +4347,7 @@ def dashboard():
                         <td>{e_phone}</td>
                         <td>{e_desig}</td>
                         <td>{e_oper}</td>
-                        <td style="color: #10b981; font-weight: bold;">৳{emp['balance']}</td>
+                        <td style="color: var(--dash-chart-1, #10b981); font-weight: bold;">৳{emp['balance']}</td>
                         <td>{created_dt}</td>
                         <td style="text-align: right;">
                             <div class="dropdown" id="dropdown-{emp['id']}">
@@ -4366,7 +4369,7 @@ def dashboard():
             add_form_section = """
             <div id="addMemberModal" style="display: """ + display_value + """; background: #ffffff; padding: 20px; border-radius: 8px; margin-bottom: 20px; border: 1px solid #e2e8f0; box-shadow: 0 2px 4px rgba(0,0,0,0.02);">
                 <h4 style="margin-top: 0; color: #1e293b;">+ Add New Member</h4>
-                <form id="addMemberForm" action="/add_employee" method="POST" onsubmit="return validateForm()" style="display: grid; grid-template-columns: 1fr 1fr 1fr 1fr 1fr auto; gap: 10px; align-items: end;">
+                <form id="addMemberForm" onsubmit="return handleAddMember(event)" style="display: grid; grid-template-columns: 1fr 1fr 1fr 1fr 1fr auto; gap: 10px; align-items: end;">
                     <div>
                         <label style="font-size: 12px; color: #64748b;">Name</label>
                         <input type="text" name="name" id="nameInput" placeholder="Full Name">
@@ -4400,11 +4403,20 @@ def dashboard():
             </div>
             
             <script>
+                // Clear invalid highlight on input
+                ['nameInput','phoneInput','desigInput','balanceInput'].forEach(id => {
+                    const el = document.getElementById(id);
+                    if (el) el.addEventListener('input', function() {
+                        this.classList.remove('invalid-field');
+                    });
+                });
+
                 function validateForm() {
-                    const fields = ['nameInput', 'phoneInput', 'desigInput', 'balanceInput'];
+                    // Only name, phone, designation are required. Balance (0 is valid) is optional.
+                    const required = ['nameInput', 'phoneInput', 'desigInput'];
                     let hasEmpty = false;
                     
-                    fields.forEach(id => {
+                    required.forEach(id => {
                         const input = document.getElementById(id);
                         if (!input.value.trim()) {
                             input.classList.add('invalid-field');
@@ -4420,6 +4432,8 @@ def dashboard():
                             title: 'Required Fields Empty',
                             text: 'Please fill in all the highlighted fields to save the member!',
                             confirmButtonColor: '#dc2626'
+                        }).then(function() {
+                            """ + _swal_cleanup() + """
                         });
                         return false;
                     }
@@ -4435,6 +4449,8 @@ def dashboard():
                             title: 'Invalid Phone Number',
                             text: 'Please enter a valid 11-digit Bangladeshi mobile number starting with 01.',
                             confirmButtonColor: '#2563EB'
+                        }).then(function() {
+                            """ + _swal_cleanup() + """
                         });
                         return false;
                     }
@@ -4467,11 +4483,123 @@ def dashboard():
                             title: 'Operator Mismatch',
                             text: msg + ' You selected ' + operator + '.',
                             confirmButtonColor: '#2563EB'
+                        }).then(function() {
+                            """ + _swal_cleanup() + """
                         });
                         return false;
                     }
 
                     return true;
+                }
+
+                async function handleAddMember(event) {
+                    event.preventDefault();
+                    
+                    if (!validateForm()) return false;
+
+                    const form = document.getElementById('addMemberForm');
+                    const formData = new FormData(form);
+                    const btn = form.querySelector('button[type="submit"]');
+                    const originalBtnText = btn ? btn.textContent : 'Save Member';
+                    
+                    if (btn) {
+                        btn.disabled = true;
+                        btn.textContent = 'Saving...';
+                    }
+
+                    try {
+                        const res = await fetch('/add_employee', {
+                            method: 'POST',
+                            body: formData,
+                            headers: { 'X-Requested-With': 'fetch' },
+                            credentials: 'same-origin'
+                        });
+                        
+                        const data = await res.json();
+                        
+                        if (!data.ok) {
+                            Swal.fire({
+                                icon: 'error',
+                                title: 'Action Failed!',
+                                text: data.error || 'Failed to add member.',
+                                confirmButtonColor: '#dc2626'
+                            }).then(function() {
+                                """ + _swal_cleanup() + """
+                            });
+                            return false;
+                        }
+
+                        // Success: insert row into members table
+                        const tbody = document.getElementById('membersTableBody');
+                        if (tbody) {
+                            // Remove "No members available" placeholder row if present
+                            const placeholder = tbody.querySelector('tr[colspan]');
+                            if (placeholder) placeholder.remove();
+                            const row = document.createElement('tr');
+                            row.innerHTML = data.row_html || '';
+                            tbody.appendChild(row);
+                            
+                            // Update member count in panel header
+                            const hdrs = Array.from(document.querySelectorAll('h3')).filter(h => h.textContent && h.textContent.startsWith('👥 All Members List'));
+                            if (hdrs[0]) {
+                                const match = hdrs[0].textContent.match(/\\((\\d+)\\)/);
+                                if (match) {
+                                    hdrs[0].textContent = '👥 All Members List (' + (parseInt(match[1]) + 1) + ')';
+                                } else {
+                                    hdrs[0].textContent = '👥 All Members List (1)';
+                                }
+                            }
+                        }
+
+                        // Refresh KPIs (cards, rings, bars, charts)
+                        if (typeof window.refreshDashboard === 'function') {
+                            window.refreshDashboard();
+                        }
+
+                        // Reset form
+                        form.reset();
+                        document.getElementById('balanceInput').value = '0';
+
+                        // Close modal (hide div + clear URL param)
+                        const modal = document.getElementById('addMemberModal');
+                        if (modal) modal.style.display = 'none';
+                        const url = new URL(window.location);
+                        url.searchParams.delete('show_add');
+                        window.history.replaceState({}, '', url);
+
+                        // Show success toast
+                        Swal.fire({
+                            icon: 'success',
+                            title: 'Member Added',
+                            text: data.message || 'New member added successfully!',
+                            timer: 2000,
+                            showConfirmButton: false,
+                            toast: true,
+                            position: 'top-end'
+                        });
+
+                    } catch (e) {
+                        console.error('Add member error:', e);
+                        Swal.fire({
+                            icon: 'error',
+                            title: 'Action Failed!',
+                            text: 'Network error or server unavailable.',
+                            confirmButtonColor: '#dc2626'
+                        }).then(function() {
+                            """ + _swal_cleanup() + """
+                        });
+                    } finally {
+                        if (btn) {
+                            btn.disabled = false;
+                            btn.textContent = originalBtnText;
+                        }
+                    }
+                }
+
+                // Helper for permissions in inline script
+                function perm(module, action) {
+                    // Server-rendered row HTML already respects permissions; this client-side perm() is a fallback.
+                    return window.__perms && window.__perms[module] && window.__perms[module][action];
                 }
             </script>
             """
@@ -4556,21 +4684,21 @@ def dashboard():
         _hr_cards_m = ''
         if is_hr():
             _hr_cards_m = (
-                '<div class="metric-card"><div class="metric-icon" style="background: #fee2e2; color: #dc2626;">💰</div>'
-                '<div class="metric-info"><h3>Total Cost Balance</h3><div class="val" style="color: #dc2626;">৳' + str(total_balance) + '</div></div></div>'
-                '<div class="metric-card"><div class="metric-icon" style="background: #fef3c7; color: #d97706;">⚠️</div>'
-                '<div class="metric-info"><h3>Need Balance</h3><div class="val" style="color: #d97706;">৳0</div></div></div>')
+                '<div class="metric-card"><div class="metric-icon" style="background: var(--dash-chart-3, #fee2e2); color: var(--dash-chart-3, #dc2626);">💰</div>'
+                '<div class="metric-info"><h3>Total Cost Balance</h3><div class="val" style="color: var(--dash-chart-3, #dc2626);">৳' + str(total_balance) + '</div></div></div>'
+                '<div class="metric-card"><div class="metric-icon" style="background: var(--dash-chart-2, #fef3c7); color: var(--dash-chart-2, #d97706);">⚠️</div>'
+                '<div class="metric-info"><h3>Need Balance</h3><div class="val" style="color: var(--dash-chart-2, #d97706);">৳0</div></div></div>')
         metrics_cards_html = f'''
         <div class="metrics-grid">
             <div class="metric-card">
-                <div class="metric-icon" style="background: #eff6ff; color: #2563EB;">👥</div>
+                <div class="metric-icon" style="background: var(--dash-chart-0, #eff6ff); color: var(--dash-chart-0, #2563EB);">👥</div>
                 <div class="metric-info">
                     <h3>Total Members</h3>
                     <div class="val">{total_employees}</div>
                 </div>
             </div>
             <div class="metric-card">
-                <div class="metric-icon" style="background: #dcfce7; color: #10b981;">✅</div>
+                <div class="metric-icon" style="background: var(--dash-chart-1, #dcfce7); color: var(--dash-chart-1, #10b981);">✅</div>
                 <div class="metric-info">
                     <h3>Active Members</h3>
                     <div class="val">{total_employees}</div>
@@ -4604,7 +4732,7 @@ def dashboard():
                             <th style="text-align: right;">Action</th>
                         </tr>
                     </thead>
-                    <tbody>
+                    <tbody id="membersTableBody">
                         ''' + table_rows + '''
                     </tbody>
                 </table>
@@ -4632,8 +4760,8 @@ def dashboard():
                 approve_links = ""
                 if perm('requisitions', 'approve') and req['status'] == "Pending":
                     approve_links = f'''
-                        <a href="/update_requisition/{req['id']}/Approved" style="color: #10b981; font-weight: bold; text-decoration: none;">Approve</a>
-                        <a href="#" onclick="rejectRequisition({req['id']}); return false;" style="color: #dc2626; font-weight: bold; text-decoration: none;">Reject</a>
+                        <a href="/update_requisition/{req['id']}/Approved" style="color: var(--dash-chart-1, #10b981); font-weight: bold; text-decoration: none;">Approve</a>
+                        <a href="#" onclick="rejectRequisition({req['id']}); return false;" style="color: var(--dash-chart-3, #dc2626); font-weight: bold; text-decoration: none;">Reject</a>
                     '''
 
                 r_type_js = js_attr(req['type'])
@@ -4834,26 +4962,26 @@ def dashboard():
             _fc = sqlite3.connect(DB_NAME)
             _fund_bal = fund_balance(_fc)
             _fc.close()
-            _fund_col = '#10b981' if _fund_bal >= 0 else '#dc2626'
+            _fund_col = 'var(--dash-chart-1, #10b981)' if _fund_bal >= 0 else 'var(--dash-chart-3, #dc2626)'
             _tb_link = perm('fund', 'view')
             _hr_cards_r = (
-                '<div class="metric-card"><div class="metric-icon" style="background: #fee2e2; color: #dc2626;">💰</div>'
-                '<div class="metric-info"><h3>Total Cost Balance</h3><div class="val" style="color: #dc2626;">৳' + str(total_balance) + '</div></div></div>'
+                '<div class="metric-card"><div class="metric-icon" style="background: var(--dash-chart-3, #fee2e2); color: var(--dash-chart-3, #dc2626);">💰</div>'
+                '<div class="metric-info"><h3>Total Cost Balance</h3><div class="val" style="color: var(--dash-chart-3, #dc2626);">৳' + str(total_balance) + '</div></div></div>'
                 + ('<a class="metric-card" href="/dashboard?tab=settings&section=fund" title="Open Fund Management">' if _tb_link else '<div class="metric-card">')
-                + '<div class="metric-icon" style="background: #dcfce7; color: #10b981;">🏦</div>'
+                + '<div class="metric-icon" style="background: var(--dash-chart-1, #dcfce7); color: var(--dash-chart-1, #10b981);">🏦</div>'
                 '<div class="metric-info"><h3>Total Balance</h3><div class="val" style="color: ' + _fund_col + ';">৳' + str(_fund_bal) + '</div></div>'
                 + ('</a>' if _tb_link else '</div>'))
         req_metrics_cards_html = f'''
         <div class="metrics-grid">
             <div class="metric-card">
-                <div class="metric-icon" style="background: #eff6ff; color: #2563EB;">📋</div>
+                <div class="metric-icon" style="background: var(--dash-chart-4, #eff6ff); color: var(--dash-chart-4, #2563EB);">📋</div>
                 <div class="metric-info">
                     <h3>Total Requisitions</h3>
                     <div class="val">{total_requisitions}</div>
                 </div>
             </div>
             <div class="metric-card">
-                <div class="metric-icon" style="background: #dcfce7; color: #10b981;">✅</div>
+                <div class="metric-icon" style="background: var(--dash-chart-1, #dcfce7); color: var(--dash-chart-1, #10b981);">✅</div>
                 <div class="metric-info">
                     <h3>Active Requisitions</h3>
                     <div class="val">{approved_requisitions}</div>
@@ -5618,6 +5746,7 @@ def update_profile():
 def add_employee():
     if not session.get('logged_in') or not perm('members', 'add'):
         return _deny()
+    is_ajax = request.headers.get('X-Requested-With') == 'fetch'
     name = request.form.get('name', '').strip()
     phone = request.form.get('phone', '').strip()
     designation = request.form.get('designation', '').strip()
@@ -5628,18 +5757,22 @@ def add_employee():
     if balance_raw == '':
         balance = to_int(app_settings.get('default_balance', 0))
     if balance < to_int(app_settings.get('min_balance', 0)) or balance > to_int(app_settings.get('max_balance', 100000)):
-        return redirect(url_for('dashboard', tab='employees', success_msg='Error: Balance is outside the configured limits!'))
+        msg = 'Error: Balance is outside the configured limits!'
+        return (jsonify(ok=False, error=msg), 400) if is_ajax else redirect(url_for('dashboard', tab='employees', success_msg=msg))
     active_ops = app_settings.get('active_operators', DEFAULT_SETTINGS['active_operators'])
     if isinstance(active_ops, str):
         active_ops = [x.strip() for x in active_ops.split(',') if x.strip()]
     if operator not in active_ops:
-        return redirect(url_for('dashboard', tab='employees', success_msg='Error: This operator is disabled in Settings!'))
+        msg = 'Error: This operator is disabled in Settings!'
+        return (jsonify(ok=False, error=msg), 400) if is_ajax else redirect(url_for('dashboard', tab='employees', success_msg=msg))
     
     if not name or not phone or not designation:
-        return redirect(url_for('dashboard', tab='employees', success_msg="Error: All fields are required!"))
+        msg = "Error: All fields are required!"
+        return (jsonify(ok=False, error=msg), 400) if is_ajax else redirect(url_for('dashboard', tab='employees', success_msg=msg))
 
     if not phone.isdigit() or len(phone) != 11 or not phone.startswith('01'):
-        return redirect(url_for('dashboard', tab='employees', success_msg="Error: Invalid phone number format!"))
+        msg = "Error: Invalid phone number format!"
+        return (jsonify(ok=False, error=msg), 400) if is_ajax else redirect(url_for('dashboard', tab='employees', success_msg=msg))
     
     prefix = phone[:3]
     prefix_rules = app_settings.get('operator_prefixes', DEFAULT_SETTINGS['operator_prefixes'])
@@ -5647,22 +5780,57 @@ def add_employee():
     valid = prefix in allowed_prefixes
 
     if not valid:
-        return redirect(url_for('dashboard', tab='employees', success_msg=f"Error: Phone prefix {prefix} does not match selected operator {operator}!"))
+        msg = f"Error: Phone prefix {prefix} does not match selected operator {operator}!"
+        return (jsonify(ok=False, error=msg), 400) if is_ajax else redirect(url_for('dashboard', tab='employees', success_msg=msg))
     
     conn = sqlite3.connect(DB_NAME)
-    if not app_settings.get('allow_duplicate_phone', False):
-        duplicate = conn.execute("SELECT 1 FROM employees WHERE phone = ? LIMIT 1", (phone,)).fetchone()
-        if duplicate:
+    try:
+        if not app_settings.get('allow_duplicate_phone', False):
+            duplicate = conn.execute("SELECT 1 FROM employees WHERE phone = ? LIMIT 1", (phone,)).fetchone()
+            if duplicate:
+                conn.close()
+                msg = 'Error: This phone number already exists!'
+                return (jsonify(ok=False, error=msg), 400) if is_ajax else redirect(url_for('dashboard', tab='employees', success_msg=msg))
+        cur = conn.execute("INSERT INTO employees (name, phone, designation, operator, balance, used, created_date) VALUES (?, ?, ?, ?, ?, 0, CURRENT_DATE)",
+                     (name, phone, designation, operator, balance))
+        new_id = cur.lastrowid
+        log_act(conn, f"New member added: {name} ({phone})")
+        if balance > 0:
+            fund_record(conn, 'out', balance, 'New member balance', f"Opening balance for {name}")
+        conn.commit()
+    except sqlite3.Error as e:
+        conn.rollback()
+        conn.close()
+        msg = 'Error: Database error while adding member: ' + str(e)
+        return (jsonify(ok=False, error=msg), 500) if is_ajax else redirect(url_for('dashboard', tab='employees', success_msg=msg))
+    finally:
+        try:
             conn.close()
-            return redirect(url_for('dashboard', tab='employees', success_msg='Error: This phone number already exists!'))
-    conn.execute("INSERT INTO employees (name, phone, designation, operator, balance, used, created_date) VALUES (?, ?, ?, ?, ?, 0, CURRENT_DATE)",
-                 (name, phone, designation, operator, balance))
-    log_act(conn, f"New member added: {name} ({phone})")
-    if balance > 0:
-        fund_record(conn, 'out', balance, 'New member balance', f"Opening balance for {name}")
-    conn.commit()
-    conn.close()
-    return redirect(url_for('dashboard', tab='employees', success_msg=f"New member '{name}' added successfully!"))
+        except Exception:
+            pass
+    new_emp = {
+        'id': new_id,
+        'name': name,
+        'phone': phone,
+        'designation': designation,
+        'operator': operator,
+        'balance': balance,
+        'created_date': _DT.now().strftime('%Y-%m-%d'),
+    }
+    msg = f"New member '{name}' added successfully!"
+    if is_ajax:
+        # Render the table row server-side (respects permissions) so the frontend can insert it safely
+        e_name = esc(new_emp['name'])
+        e_phone = esc(new_emp['phone'])
+        e_desig = esc(new_emp['designation'])
+        e_oper = esc(new_emp['operator'])
+        e_name_js = js_attr(new_emp['name'])
+        _m_edit = ('<a href="#" onclick="openEditModal(' + str(new_id) + ', ' + e_name_js + ', ' + str(balance) + '); return false;">✏️ Edit</a>') if perm('members', 'edit') else ''
+        _m_del = ('<a href="#" onclick="confirmDelete(' + str(new_id) + ', ' + e_name_js + '); return false;" class="delete-item">🗑️ Delete</a>') if perm('members', 'delete') else ''
+        checkbox_cell = f'<td style="width: 30px; text-align: center;"><input type="checkbox" name="emp_ids" value="{new_id}" class="member-checkbox" onchange="checkSelectedCount(\'member-checkbox\', \'bulkDeleteMemberBtn\')"></td>' if perm('members', 'delete') else '<td></td>'
+        row_html = '<tr>' + checkbox_cell + '<td><b>' + e_name + '</b></td>' + '<td>' + e_phone + '</td>' + '<td>' + e_desig + '</td>' + '<td>' + e_oper + '</td>' + '<td style="color: var(--dash-chart-1, #10b981); font-weight: bold;">৳' + str(balance) + '</td>' + '<td>' + new_emp['created_date'] + '</td>' + '<td style="text-align: right;">' + '<div class="dropdown" id="dropdown-' + str(new_id) + '">' + '<button type="button" onclick="toggleRowDropdown(' + str(new_id) + ', event)" class="dropbtn">⋮</button>' + '<div class="dropdown-content" id="dropdown-content-' + str(new_id) + '">' + _m_edit + '<a href="/print_member/' + str(new_id) + '" target="_blank">🖨️ Print</a>' + _m_del + '</div></div></td></tr>'
+        return jsonify(ok=True, message=msg, employee=new_emp, row_html=row_html)
+    return redirect(url_for('dashboard', tab='employees', success_msg=msg))
 
 @app.route('/delete_member/<int:emp_id>')
 def delete_member(emp_id):
@@ -5852,7 +6020,7 @@ def print_member(emp_id):
                 </tr>
                 <tr>
                     <th>Current Balance</th>
-                    <td style="color: #10b981; font-weight: bold; font-size: 16px;">৳{{ emp['balance'] }}</td>
+                    <td style="color: var(--dash-chart-1, #10b981); font-weight: bold; font-size: 16px;">৳{{ emp['balance'] }}</td>
                 </tr>
                 <tr>
                     <th>Registration Date</th>
