@@ -1,34 +1,40 @@
-# Workflow State — OpsNexus Dashboard Restore (root app.py)
+# Workflow State — OpsNexus Vercel 500 Fix (root app.py)
+
 ## STATUS: COMPLETE
 
-## Objective (all 4 features done)
-1. ✅ Restore & upgrade Dashboard page (live + animated): KPI cards (Total Budget, Total Expense, Expense Trend (7d), Members/Requisitions), charts #chart-trend/#chart-category/#chart-budget; wired to /api/dashboard_stats polling every 4000ms; counter animations; MutationObserver re-syncs on theme switch. Old static layout NOT reverted.
-2. ✅ Theme-adaptive CSS custom properties (--bg/--surface/--surface2/--border/--text/--text2/--text-muted/--accent/--accent-hover/--accent-soft/--heading/--on-accent/--input/--chart-1..5) per theme in _build_theme_css(); _chart_palette(k, t) helper; SVG rings/bars + Chart.js palettes re-sync on data-theme switch.
-3. ✅ AI Slide nav item: strictly below Users, above Settings, outside Users group; no "used" option under Users. Helpers/routes ported from E:\My Data Base My Work\AI Slide\app.py into app.py; THEMES renamed to SLIDE_THEMES; gated on session.get('logged_in'); no /login or /logout collision.
-4. ✅ Stuck modals fixed: delete_msg/success_msg/denied URL params stripped on load; single Swal.fire with allowEscapeKey/allowOutsideClick; reload on any dismissal; table/counts refresh; modal never reappears.
+## Objective
+Fix `FUNCTION_INVOCATION_FAILED` (500) crash on `opsnexusadmin` deployment `abe1cd4` by resolving the unresolved merge conflict that made `app.py` unimportable, audit DB/file write paths for read-only serverless dirs, verify Flask `app` export + Vercel routing, run local compile/import checks, and list required Vercel env vars + modified files.
+
+## Root cause (fixed)
+`app.py` was in git `UU` (unmerged) state — an unresolved merge conflict:
+- Line 1: `<<<<<<< HEAD` → `SyntaxError: invalid syntax` at import → cold-start import failure → Vercel `FUNCTION_INVOCATION_FAILED` 500.
+- The file contained TWO complete app copies: HEAD (lines 2–5232, has all Dashboard/AI Slide/theme/modal features per workflow_state) and abe1cd4 (lines ~5264–10466, duplicate).
+- Resolution: kept HEAD content (lines 2–5232), dropped conflict markers + the abe1cd4 duplicate block, restored the missing `app.run(...)` at end.
+- Result: `python -m py_compile app.py` exit 0; `import app` OK; `app` export = `<Flask 'app'>`; `DB_NAME` resolves to project dir locally (writes to /tmp only when `VERCEL=1`, guarded by `os.path.exists`).
+
+## Write-path audit (read-only serverless safe)
+- SQLite `fu_infotech.db`: `DB_NAME = APP_DIR/fu_infotech.db` locally; on Vercel (`VERCEL==1`) → `/tmp/fu_infotech.db`, copied once from repo source if missing. All `sqlite3.connect(DB_NAME)` calls happen inside route handlers, not at import.
+- `set_user_theme()`: writes to `user_themes` table inside DB_NAME — request-time only, safe on /tmp copy.
+- AI Slide `slide_save()` / `slide_kv_*`: writes `/tmp/opsnexus_slide_db.json` (tempfile.gettempdir) — request-time only; degrades to Upstash Redis if `UPSTASH_REDIS_REST_URL`/`TOKEN` set, else in-memory-ish JSON. Safe.
+- `send_file(DB_NAME, ...)` backup: read-only stream of the live DB. Safe.
+- No `logging.FileHandler`, `open(..., 'w'/'a')`, or `makedirs` at module import level. No writes to APP_DIR at import time.
+
+## Vercel routing
+`vercel.json` (unchanged): `@vercel/python` build on `app.py`, route `/(.*)` → `app.py`. Flask `app` export matches cleanly.
+
+## Required Vercel Environment Variables (Project Settings → Env Vars)
+- `SECRET_KEY` — Flask session signing (REQUIRED; do not leave default in prod)
+- `ADMIN_IDENTIFIER` — owner/login email (REQUIRED)
+- `ADMIN_PASSWORD` — owner/login password (REQUIRED)
+- `VERCEL=1` — set automatically by Vercel; triggers /tmp DB path
+- `FLASK_DEBUG=1` — optional, local dev only (omit on prod)
+Optional (AI Slide; graceful degradation if absent):
+- `GEMINI_API_KEY`, `PEXELS_API_KEY`
+- `UPSTASH_REDIS_REST_URL` + `UPSTASH_REDIS_REST_TOKEN` (persistent slide storage; else /tmp JSON)
+- `DAILY_LIMIT` (default 5), `DAILY_REGEN` (default 40)
 
 ## Files Modified
-- E:\My Data Base My Work\OPS Nexus-project\app.py (only file changed; no new files created)
-  - imports: io, hashlib, hmac, time, requests, ThreadPoolExecutor, lru_cache, pptx modules, send_file
-  - theme CSS (_chart_palette at ~L530; per-theme tokens)
-  - dashboard overview tab replaced (~L1961+) with live dashboard + charts + JS
-  - modal JS rework (~L1901-1941): param stripping, single Swal.fire, reload-on-dismiss
-  - AI Slide nav link (L3417) between users_nav_html and settings_nav_html
-  - /api/dashboard_stats route (L3226)
-  - ai_slide tab content branch (~L2147)
-  - AI Slide helpers + SLIDE_THEMES + API routes (/api/generate, /regen, /me, /history*, /photo, /excel, /download, /accounts*) after api_dashboard_stats, before /create_user
+- `app.py` only — resolved merge conflict (kept HEAD feature version, removed `<<<<<<< HEAD`/`=======`/`>>>>>>> abe1cd4` markers + duplicate abe1cd4 block, restored `app.run()`). No new files. `vercel.json` and `requirements.txt` unchanged.
 
-## Verification
-- python -m py_compile app.py: PASS (exit 0)
-- Flask test client: ALL TESTS PASSED
-  - Login 302 → dashboard 200
-  - /dashboard?tab=overview: 200, contains Total Budget / Expense Trend / All Expenses By Category / Expenses Vs Budget
-  - /api/dashboard_stats: 200 JSON
-  - /dashboard?tab=ai_slide: 200, contains "AI Slide Maker"
-  - /api/me: 200 {admin:false, used:0, limit:5}
-  - /api/history: 200
-  - /dashboard?tab=overview&delete_msg/success_msg/denied: all 200 (modal fix)
-
-## Notes
-- Graceful degradation: no GEMINI_API_KEY/PEXELS_API_KEY set, so AI generate returns config errors gracefully; quotas/UI still work.
-- No git commit/push performed; all changes uncommitted locally.
+## Next step for clean redeploy
+Commit & push the resolved `app.py` to `main`; ensure the 3 required env vars above are set in the Vercel project; redeploy deployment `abe1cd4` (or new). Login/auth/sessions preserved (session cookie SameSite=Lax, 12h lifetime untouched).

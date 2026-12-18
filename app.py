@@ -569,7 +569,7 @@ def _build_theme_css():
             t['accent'], t['hover'], t['soft'], t['head'], t['onaccent'], t['inp'], 'dark' if t['dark'] else 'light'))
     # Public theme-adaptive tokens used by the live dashboard (charts/SVG re-sync on theme switch)
     _chart = _chart_palette(k, t)
-    out.append('html[data-theme="%s"]{--bg:%s;--bg-surface:%s;--bg-surface2:%s;--border:%s;--border-in:%s;--text:%s;--text2:%s;--text-muted:%s;--accent:%s;--accent-hover:%s;--accent-soft:%s;--heading:%s;--on-accent:%s;--input:%s;--chart-1:%s;--chart-2:%s;--chart-3:%s;--chart-4:%s;--chart-5:%s}' % (
+    out.append('html[data-theme="%s"]{--bg:%s;--bg-surface:%s;--bg-surface2:%s;--border:%s;--border-in:%s;--text:%s;--text2:%s;--text-muted:%s;--accent:%s;--accent-hover:%s;--accent-soft:%s;--primary:%s;--warning:%s;--pink:%s;--cyan:%s;--green:%s;--amber:%s;--purple:%s;--heading:%s;--on-accent:%s;--input:%s;--chart-1:%s;--chart-2:%s;--chart-3:%s;--chart-4:%s;--chart-5:%s}' % (
             k, t['bg'], t['surface'], t['surface2'], t['border'], t['inborder'], t['text'], t['text2'], t['muted'],
             t['accent'], t['hover'], t['soft'], t['head'], t['onaccent'], t['inp'],
             _chart[0], _chart[1], _chart[2], _chart[3], _chart[4]))
@@ -1874,11 +1874,16 @@ def dashboard():
         logs = conn.execute("SELECT * FROM activity_logs WHERE actor_key=? ORDER BY id DESC LIMIT 15",
                             (session.get('actor_key') or '-',)).fetchall()
     
-    total_balance = sum(emp['balance'] for emp in employees)
-    total_used = sum(emp['used'] for emp in employees)
+    total_balance = sum(int(emp['balance'] or 0) for emp in employees)
+    total_used = sum(int(emp['used'] or 0) for emp in employees)
     total_employees = len(employees)
     total_requisitions = len(requisitions)
     approved_requisitions = len([r for r in requisitions if r['status'] == 'Approved'])
+
+    # New KPI data: active/inactive/new users (based on balance/used patterns from DB)
+    active_users = len([emp for emp in employees if int(emp['used'] or 0) > 0])
+    new_users = len([emp for emp in employees if int(emp['balance'] or 0) > 0])
+    deactive_users = len([emp for emp in employees if int(emp['used'] or 0) == 0 and int(emp['balance'] or 0) > 0])
     conn.close()
     
     avatar_html = f'<img src="{profile_pic_e}" alt="Profile">' if profile_pic else esc(name[0].upper() if name else '?')
