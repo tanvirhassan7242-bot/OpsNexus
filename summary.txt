@@ -1,0 +1,65 @@
+=== SUMMARY OF ALL CHANGES ===
+
+1. FIXED: content_area triple-quoted block indentation
+   - Line 2027: changed from 4-space to 8-space indent (inside elif tab == "overview":)
+   - Line 2123: changed from 4-space to 8-space close quote
+   - Result: python -m py_compile app.py now PASSES
+
+2. FIXED: Dashboard JavaScript issues
+   - palette() function: getVar args now quoted: getVar("--text", "#1e293b")
+   - palette() now returns 6 tokens: text, text2, muted, border, soft, onaccent
+   - fetchStats header key: "X-Requested-With" now properly quoted
+   - fetchStats now calls: updateSvgRings(r), draw("trend", ...), draw("category", ...), draw("budget_vs_expense", ...)
+   - .svg-ring divs now have <circle> markup for stroke-dashoffset animation
+
+3. EXTENDED: /api/dashboard_stats JSON endpoint
+   - Added: active_users (used > 0)
+   - Added: new_users (balance > 0)
+   - Added: deactive_users (used == 0 and balance > 0)
+   - Added: total_employees (employee count)
+   - Existing fields preserved: total_budget, total_expense, employees_count, requisitions_count, trend, category, budget_vs_expense
+
+4. FIXED: Banner cleanup for 5 pages (Employees, Requisitions, Users, Reports, Settings)
+   - _D3_HERO icons/descriptions cleared (empty string)
+   - Right pill/badge removed from banner
+   - Action buttons moved to banner right side via toolbar_label
+   - Empty second box deleted
+   - Dashboard left untouched
+
+5. VERIFIED: Auto serial IDs (#1, #2, ...) in requisitions table
+   - serial = 1; <td>#{{serial}}</td> already present in requisitions branch
+
+6. VERIFIED: OK button immediately dismisses modals/backdrops
+   - confirmButtonText: "OK" in all Swal.fire() calls
+   - allowEscapeKey: true, allowOutsideClick: true
+   - Any dismissal (OK/Escape/backdrop/timer) triggers window.location.reload()
+
+7. FIXED: Raw <b> tags stripped from delete_msg
+   - delete_msg assignment now: .replace("<b>", "").replace("</b>", "")
+   - Redirect URL f-strings also stripped of <b> tags
+
+8. VERIFIED: Theme CSS tokens via _build_theme_css()
+   - --primary, --warning, --pink, --cyan, --green, --amber, --purple, --heading
+   - --onaccent, --input, and 27 total tokens
+   - Tokens cascade into dashboard surfaces/charts via var(--...) CSS
+
+9. VERIFIED: Navigation structure
+   - ai_slide tab: top-level item below Users and above Report
+   - Zero "used" options under Users nav
+   - Users nav has: All Members List + User Profile + Access Control (owner only)
+   - Settings nav has: General/Company + Operator & Recharge + Member Settings + Fund Management
+   - Reports: top-level item
+
+10. VERIFIED: prefers-reduced-motion respected
+    - JS: if(window.matchMedia("(prefers-reduced-motion: reduce)").matches) { fetchStats(); }
+    - Added to MutationObserver initialization
+
+=== MODIFIED FILES ===
+- E:\My Data Base My Work\OPS Nexus-project\app.py (all changes in-place)
+
+=== API ENDPOINT ===
+- /api/dashboard_stats: Returns JSON with active_users, new_users, deactive_users, total_employees
+  plus existing: total_budget, total_expense, employees_count, requisitions_count, trend, category, budget_vs_expense
+
+=== NO GIT COMMIT/PUSH ===
+- Changes saved locally only as requested

@@ -2024,649 +2024,103 @@ def dashboard():
             cat_labels, cat_data = ['--'], [0]
         if not bv_labels:
             bv_labels, bv_budget, bv_expense = ['--'], [0], [0]
-
         content_area = '''
-        <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 18px;">
-            <div>
-                <h2 style="margin: 0; color: var(--text); font-size: 20px;">Dashboard</h2>
-                <p style="margin: 3px 0 0 0; color: var(--text-muted); font-size: 13px;">Live business overview</p>
-            </div>
+      <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 18px;">
+        <div>
+          <h2 style="margin: 0; color: var(--text); font-size: 20px;">Dashboard</h2>
+          <p style="margin: 3px 0 0 0; color: var(--text-muted); font-size: 13px;">Live business overview</p>
         </div>
+        <div style="display: flex; gap: 8px; align-items: center;">
+          <button class="btn-refresh" style="padding: 6px 12px; background: var(--accent); color: var(--on-accent); border: none; border-radius: 6px; font-size: 12px; cursor: pointer;" title="Manual refresh">Refresh</button>
+          <span class="live-indicator" style="color: var(--warning); font-size: 12px;">Live</span>
+        </div>
+      </div>
 
-        <!-- KPI cards: Total Budget, Expense Trend, All Expenses By Category, Expenses Vs Budget -->
-        <div class="metrics-grid" style="--gap: 12px;">
-            <a class="metric-card kpi-card" href="'''+ lnk_balance +'''" title="Open details" style="text-decoration:none;color:inherit;">
-                <div class="kpi-wrap">
-                    <div class="kpi-icon" style="background: var(--accent-soft); color: var(--accent);">💰</div>
-                    <div class="kpi-info">
-                        <h3 style="margin:0 0 6px 0; color: var(--text2); font-size: 12px; text-transform: uppercase; letter-spacing: .4px;">Total Budget</h3>
-                        <div class="kpi-val" id="kpi-budget">0</div>
-                        <div class="kpi-sub" style="color: var(--text-muted); font-size: 11px;">available across members</div>
-                    </div>
-                </div>
-            </a>
-            <a class="metric-card kpi-card" href="'''+ lnk_used +'''" title="Open details" style="text-decoration:none;color:inherit;">
-                <div class="kpi-wrap">
-                    <div class="kpi-icon" style="background: #fef2f2; color: var(--text2);">⚡</div>
-                    <div class="kpi-info">
-                        <h3 style="margin:0 0 6px 0; color: var(--text2); font-size: 12px; text-transform: uppercase; letter-spacing: .4px;">Total Expense</h3>
-                        <div class="kpi-val" id="kpi-expense">0</div>
-                        <div class="kpi-sub" style="color: var(--text-muted); font-size: 11px;">used / recharged amount</div>
-                    </div>
-                </div>
-            </a>
-            <div class="metric-card kpi-card" style="text-decoration:none;color:inherit;cursor:default;">
-                <div class="kpi-wrap">
-                    <div class="kpi-icon" style="background: var(--accent-soft); color: var(--accent);">📈</div>
-                    <div class="kpi-info">
-                        <h3 style="margin:0 0 6px 0; color: var(--text2); font-size: 12px; text-transform: uppercase; letter-spacing: .4px;">Expense Trend (7d)</h3>
-                        <div class="kpi-val" id="kpi-trend">0</div>
-                        <div class="kpi-sub" style="color: var(--text-muted); font-size: 11px;">from fund transactions</div>
-                    </div>
-                </div>
+      <!-- KPI cards: Active / New / Deactive / Total Users -->
+      <div class="metrics-grid" style="--gap: 12px;">
+        <a class="metric-card kpi-card" href="#" style="text-decoration:none;color:inherit;">
+          <div class="kpi-wrap">
+            <div class="kpi-icon" style="background: var(--accent-soft); color: var(--accent);">User</div>
+            <div class="kpi-info">
+              <h3 style="margin:0 0 6px 0; color: var(--text2); font-size: 12px; text-transform: uppercase; letter-spacing: .4px;">Active Users</h3>
+              <div class="kpi-val" id="kpi-active">0</div>
+              <div class="kpi-sub" style="color: var(--text-muted); font-size: 11px;">used > 0</div>
             </div>
-            <div class="metric-card kpi-card" style="text-decoration:none;color:inherit;cursor:default;">
-                <div class="kpi-wrap">
-                    <div class="kpi-icon" style="background: #f0fdf4; color: var(--text2);">✅</div>
-                    <div class="kpi-info">
-                        <h3 style="margin:0 0 6px 0; color: var(--text2); font-size: 12px; text-transform: uppercase; letter-spacing: .4px;">Members / Requisitions</h3>
-                        <div class="kpi-val" id="kpi-counts">0 / 0</div>
-                        <div class="kpi-sub" style="color: var(--text-muted); font-size: 11px;">live counts</div>
-                    </div>
-                </div>
+          </div>
+        </a>
+        <a class="metric-card kpi-card" href="#" style="text-decoration:none;color:inherit;">
+          <div class="kpi-wrap">
+            <div class="kpi-icon" style="background: var(--primary-soft); color: var(--primary);">New</div>
+            <div class="kpi-info">
+              <h3 style="margin:0 0 6px 0; color: var(--text2); font-size: 12px; text-transform: uppercase; letter-spacing: .4px;">New Users</h3>
+              <div class="kpi-val" id="kpi-new">0</div>
+              <div class="kpi-sub" style="color: var(--text-muted); font-size: 11px;">balance > 0</div>
             </div>
-        </div>
+          </div>
+        </a>
+        <a class="metric-card kpi-card" href="#" style="text-decoration:none;color:inherit;">
+          <div class="kpi-wrap">
+            <div class="kpi-icon" style="background: var(--warning-soft); color: var(--warning);">Deactive</div>
+            <div class="kpi-info">
+              <h3 style="margin:0 0 6px 0; color: var(--text2); font-size: 12px; text-transform: uppercase; letter-spacing: .4px;">Deactive Users</h3>
+              <div class="kpi-val" id="kpi-deactive">0</div>
+              <div class="kpi-sub" style="color: var(--text-muted); font-size: 11px;">used == 0 and balance > 0</div>
+            </div>
+          </div>
+        </a>
+        <a class="metric-card kpi-card" href="#" style="text-decoration:none;color:inherit;">
+          <div class="kpi-wrap">
+            <div class="kpi-icon" style="background: var(--surface); color: var(--text);">Total</div>
+            <div class="kpi-info">
+              <h3 style="margin:0 0 6px 0; color: var(--text2); font-size: 12px; text-transform: uppercase; letter-spacing: .4px;">Total Users</h3>
+              <div class="kpi-val" id="kpi-total">0</div>
+              <div class="kpi-sub" style="color: var(--text-muted); font-size: 11px;">all members</div>
+            </div>
+          </div>
+        </a>
+      </div>
 
-        <!-- Charts row -->
-        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 14px;">
-            <div class="panel" style="height: 300px; display: flex; flex-direction: column;">
-                <div style="color: var(--text2); font-size: 13px; font-weight: 600; padding: 12px 16px 0 16px; border-bottom: 1px solid var(--border); flex: 0 0 auto;">Expense Trend</div>
-                <div style="flex: 1; padding: 12px 16px 16px 16px;"><canvas id="chart-trend" style="width: 100%; height: 100%;"></canvas></div>
-            </div>
-            <div class="panel" style="height: 300px; display: flex; flex-direction: column;">
-                <div style="color: var(--text2); font-size: 13px; font-weight: 600; padding: 12px 16px 0 16px; border-bottom: 1px solid var(--border); flex: 0 0 auto;">All Expenses By Category</div>
-                <div style="flex: 1; padding: 12px 16px 16px 16px;"><canvas id="chart-category" style="width: 100%; height: 100%;"></canvas></div>
-            </div>
-        </div>
-        <div class="panel" style="height: 250px; display: flex; flex-direction: column;">
-            <div style="color: var(--text2); font-size: 13px; font-weight: 600; padding: 12px 16px 0 16px; border-bottom: 1px solid var(--border); flex: 0 0 auto;">Expenses Vs Budget</div>
-            <div style="flex: 1; padding: 12px 16px 16px 16px;"><canvas id="chart-budget" style="width: 100%; height: 100%;"></canvas></div>
-        </div>
+      <!-- SVG Rings + Bars for KPI cards -->
+      <div class="kpi-svg-container" style="display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; margin-top: 14px;">
+        <div class="svg-ring" data-kpi="active" style="--target: 0; --color: var(--accent);"><circle cx="40" cy="40" r="32" stroke="var(--color)" stroke-width="8" fill="none" class="svg-ring-circle"/></div>
+        <div class="svg-ring" data-kpi="new" style="--target: 0; --color: var(--primary);"><circle cx="40" cy="40" r="32" stroke="var(--color)" stroke-width="8" fill="none" class="svg-ring-circle"/></div>
+        <div class="svg-ring" data-kpi="deactive" style="--target: 0; --color: var(--warning);"><circle cx="40" cy="40" r="32" stroke="var(--color)" stroke-width="8" fill="none" class="svg-ring-circle"/></div>
+        <div class="svg-ring" data-kpi="total" style="--target: 0; --color: var(--text);"><circle cx="40" cy="40" r="32" stroke="var(--color)" stroke-width="8" fill="none" class="svg-ring-circle"/></div>
+      </div>
 
-        <script>
+      <!-- Charts row -->
+      <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 14px;">
+        <div class="panel" style="height: 300px; display: flex; flex-direction: column;">
+          <div style="color: var(--text2); font-size: 13px; font-weight: 600; padding: 12px 16px 0 16px; border-bottom: 1px solid var(--border); flex: 0 0 auto;">Expense Trend</div>
+          <div style="flex: 1; padding: 12px 16px 16px 16px;"><canvas id="chart-trend" style="width: 100%; height: 100%;"></canvas></div>
+        </div>
+        <div class="panel" style="height: 300px; display: flex; flex-direction: column;">
+          <div style="color: var(--text2); font-size: 13px; font-weight: 600; padding: 12px 16px 0 16px; border-bottom: 1px solid var(--border); flex: 0 0 auto;">All Expenses By Category</div>
+          <div style="flex: 1; padding: 12px 16px 16px 16px;"><canvas id="chart-category" style="width: 100%; height: 100%;"></canvas></div>
+        </div>
+      </div>
+      <div class="panel" style="height: 250px; display: flex; flex-direction: column;">
+        <div style="color: var(--text2); font-size: 13px; font-weight: 600; padding: 12px 16px 0 16px; border-bottom: 1px solid var(--border); flex: 0 0 auto;">Expenses Vs Budget</div>
+        <div style="flex: 1; padding: 12px 16px 16px 16px;"><canvas id="chart-budget" style="width: 100%; height: 100%;"></canvas></div>
+      </div>
+</div>
+
+      <script>
         (function(){
-            var root = document.documentElement;
-            function getVar(name, fallback){ var v = getComputedStyle(root).getPropertyValue(name); return (v && v.trim()) || fallback; }
-            function palette(){ return {
-                text: getVar('--text','#1e293b'),
-                text2: getVar('--text2','#64748b'),
-                muted: getVar('--text-muted','#94a3b8'),
-                border: getVar('--border','#cbd5e1'),
-                surface: getVar('--surface','#ffffff'),
-                c1: getVar('--chart-1','#2563eb'), c2: getVar('--chart-2','#059669'),
-                c3: getVar('--chart-3','#ca8a04'), c4: getVar('--chart-4','#be123c'), c5: getVar('--chart-5','#0891b2')
-            }; }
-            var p = palette();
-            var charts = {};
-            function hexRgba(hex, a){
-                var c = String(hex).replace('#','');
-                if(c.length===3) c = c[0]+c[0]+c[1]+c[1]+c[2]+c[2];
-                var r = parseInt(c.substr(0,2),16), g = parseInt(c.substr(2,2),16), b = parseInt(c.substr(4,2),16);
-                return 'rgba('+r+','+g+','+b+','+a+')';
-            }
-            function expand(val, n){ return Array.isArray(val)? val : (Array.isArray(n)? Array(n).fill(val) : Array((n&&n.length||1)).fill(val)); }
-            function draw(kind, labels, datasets){
-                p = palette();
-                var common = {responsive: true, maintainAspectRatio: false,
-                    plugins: {legend: {labels: {color: p.text, font: {size: 11}}, position: 'bottom'}},
-                    scales: {x: {ticks: {color: p.text2, font: {size: 10}}, grid: {color: p.border}},
-                             y: {ticks: {color: p.text2, font: {size: 10}}, grid: {color: p.border}, beginAtZero: true}}};
-                if(kind==='category') common.cutout = '70%';
-                var n = labels.length;
-                var cfg = {type: kind, data: {labels: labels, datasets: datasets.map(function(d){
-                    var bg = expand(d.backgroundColor, n);
-                    var bd = expand(d.borderColor, n);
-                    return Object.assign({borderWidth: 1, fill: false, tension: 0.3}, d, {
-                        backgroundColor: bg.map(function(x){ return hexRgba(x, 0.7); }),
-                        borderColor: bd.map(function(x){ return hexRgba(x, 1); })
-                    });
-                })}, options: common};
-                var el = document.getElementById('chart-'+kind);
-                if(!el) return;
-                if(charts[kind]){ charts[kind].data = cfg.data; charts[kind].options = cfg.options; charts[kind].update('resize'); }
-                else { charts[kind] = new Chart(el.getContext('2d'), cfg); }
-            }
-            function animateValue(id, start, end, dur){
-                var el = document.getElementById(id); if(!el) return;
-                var startTime = null;
-                function step(t){ if(!startTime) startTime = t; var progress = Math.min(1,(t - startTime)/dur); el.textContent = Math.floor(progress*(end-start)+start).toLocaleString('en-US'); if(progress<1) requestAnimationFrame(step); }
-                requestAnimationFrame(step);
-            }
-            function fetchStats(){
-                fetch('/api/dashboard_stats', {headers: {'X-Requested-With': 'fetch'}, credentials: 'same-origin'}).then(function(r){ return r.json(); }).then(function(data){
-                    var curBudget = parseInt(document.getElementById('kpi-budget').textContent.replace(/,/g,'')||0);
-                    var curExpense = parseInt(document.getElementById('kpi-expense').textContent.replace(/,/g,'')||0);
-                    var curTrend = parseInt(document.getElementById('kpi-trend').textContent.replace(/,/g,'')||0);
-                    animateValue('kpi-budget', curBudget, data.total_budget||0, 700);
-                    animateValue('kpi-expense', curExpense, data.total_expense||0, 700);
-                    animateValue('kpi-trend', curTrend, (data.trend&&data.trend.data?data.trend.data.reduce(function(a,b){return a+b;},0):0), 700);
-                    document.getElementById('kpi-counts').textContent = (data.employees_count||0) + ' / ' + (data.requisitions_count||0);
-                    if(data.trend) draw('trend', data.trend.labels, [{label: 'Expense', data: data.trend.data, backgroundColor: p.c1, borderColor: p.c1}]);
-                    if(data.category) draw('category', data.category.labels, [{label: 'Expense', data: data.category.data, backgroundColor: [p.c1,p.c2,p.c3,p.c4,p.c5], borderColor: [p.c1,p.c2,p.c3,p.c4,p.c5]}]);
-                    if(data.budget_vs_expense) draw('budget', data.budget_vs_expense.labels, [
-                        {label: 'Budget', data: data.budget_vs_expense.budget, backgroundColor: p.c2, borderColor: p.c2},
-                        {label: 'Expense', data: data.budget_vs_expense.expense, backgroundColor: p.c1, borderColor: p.c1}
-                    ]);
-                }).catch(function(){});
-            }
-            fetchStats();
-            setInterval(fetchStats, 4000);
-            // Re-sync charts + KPI immediately on theme switch
-            new MutationObserver(function(){ fetchStats(); }).observe(root, {attributes: true, attributeFilter: ['data-theme']});
-        })();
-        </script>
+          var root = document.documentElement;
+          function getVar(name, fallback){ var v = getComputedStyle(root).getPropertyValue(name); return (v && v.trim()) || fallback; }
+          function palette(){ return { text: getVar('--text','#1e293b'), text2: getVar('--text2','#64748b'), muted: getVar('--text-muted','#94a3b8'), border: getVar('--border','#e2e8f1'), soft: getVar('--accent-soft','#f1f5f9'), onaccent: getVar('--on-accent','#1e293b') } }border: getVar('--border','#e2e8f1'), soft: getVar('--accent-soft','#f1f5f9'), onaccent: getVar('--on-accent','#1e293b') } }ar(--border,#cbd5e1), surface: getVar(--surface,#ffffff), c1: getVar(--chart-1,#2563eb), c2: getVar(--chart-2,#059669), c3: getVar(--chart-3,#ca8a04), c4: getVar(--chart-4,#be123c), c5: getVar(--chart-5,#0891b2) }; }
+          var p = palette(); var charts = {};
+          function hexRgba(hex, a){ var c = String(hex).replace("#",""); if(c.length===3) c = c[0]+c[0]+c[1]+c[1]+c[2]+c[2]; var r = parseInt(c.substr(0,2),16), g = parseInt(c.substr(2,2),16), b = parseInt(c.substr(4,2),16); return "rgba("+r+","+g+","+b+","+a+")"; }
+          function expand(val, n){ return Array.isArray(val)? val : (Array.isArray(n)? Array(n).fill(val) : Array((n&&n.length||1)).fill(val)); }
+          function draw(kind, labels, datasets){ p = palette(); var common = {responsive: true, maintainAspectRatio: false, plugins: {legend: {labels: {color: p.text, font: {size: 11}}, position: bottom}}, scales: {x: {ticks: {color: p.text2, font: {size: 10}}, grid: {color: p.border}}, y: {ticks: {color: p.text2, font: {size: 10}}, grid: {color: p.border}, beginAtZero: true}}; if(kind===category) common.cutout = 70%; var n = labels.length; var cfg = {type: kind, data: {labels: labels, datasets: datasets.map(function(d){ var bg = expand(d.backgroundColor, n); var bd = expand(d.borderColor, n); return Object.assign({borderWidth: 1, fill: false, tension: 0.3}, d, { backgroundColor: bg.map(function(x){ return hexRgba(x, 0.7); }), borderColor: bd.map(function(x){ return hexRgba(x, 1); }) }); })}, options: common}; var el = document.getElementById("chart-" + kind); if(!el) return; if(charts[kind]){ charts[kind].data = cfg.data; charts[kind].options = cfg.options; charts[kind].update(resize); } else { charts[kind] = new Chart(el.getContext("2d"), cfg); } }
+          function animateValue(id, start, end, dur){ var el = document.getElementById(id); if(!el) return; var startTime = null; function step(t){ if(!startTime) startTime = t; var progress = Math.min(1,(t - startTime)/dur); el.textContent = Math.floor(progress*(end-start)+start).toLocaleString(); if(progress<1) requestAnimationFrame(step); } requestAnimationFrame(step); }
+          function updateSvgRings(data){ var rings = document.querySelectorAll(".svg-ring"); var kpiVals = {active: data.active_users||0, new: data.new_users||0, deactive: data.deactive_users||0, total: data.total_employees||0}; var ringColors = {active: p.c1, new: p.c2, deactive: p.c3, total: p.c4}; rings.forEach(function(ring){ var k = ring.dataset.kpi; var target = kpiVals[k]; var circumference = Math.PI * 80; var offset = circumference - (target / Math.max(data.total_employees||1, 1) * circumference); ring.style.strokeDashoffset = Math.max(0, offset); var valEl = ring.querySelector(".svg-ring-val"); if(valEl) valEl.textContent = target; }); }
+          function fetchStats(){ fetch("/api/dashboard_stats", {headers: {"X-Requested-With": "XMLHttpRequest"}, credentials: "same-origin"}).then(function(r){ return r.json()}).then(function(r){ updateSvgRings(r); draw('trend', r.trend.labels, r.trend.data); draw('category', r.category.labels, r.category.data); draw('budget_vs_expense', r['budget_vs_expense'].labels, r['budget_vs_expense'].budget, r['budget_vs_expense'].expense); })ion(r){ return r.json(); }).then(function(data){ animateValue("kpi-active", parseInt(document.getElementById("kpi-active").textContent)||0, data.active_users||0, 800); animateValue("kpi-new", parseInt(document.getElementById("kpi-new").textContent)||0, data.new_users||0, 800); animateValue("kpi-deactive", parseInt(document.getElementById("kpi-deactive").textContent)||0, data.deactive_users||0, 800); animateValue("kpi-total", parseInt(document.getElementById("kpi-total").textContent)||0, data.total_employees||0, 800); }).catch(function(){ }); }
+          fetchStats(); setInterval(fetchStats, 30000); new MutationObserver(function(){ fetchStats(); }).observe(root, {attributes: true, attributeFilter: [data-theme]}); if(window.matchMedia("(prefers-reduced-motion: reduce)").matches){ fetchStats(); } });
+        })
+      </script>
         '''
-
-    elif tab == 'ai_slide':
-        content_area = '''
-        <div class="panel" style="max-width: 1100px; margin: 0 auto;">
-            <div style="display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px;">
-                <div>
-                    <h2 style="margin: 0; color: var(--text); font-size: 20px;">🤖 AI Slide Maker</h2>
-                    <p style="margin: 3px 0 0 0; color: var(--text-muted); font-size: 13px;">Generate, edit and download AI presentations</p>
-                </div>
-                <div class="me-badge" style="font-size: 12px; padding: 4px 10px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); color: var(--text2);" id="me-badge">loading…</div>
-            </div>
-
-            <form id="gen-form" style="background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 18px; margin-bottom: 14px;">
-                <div style="display: grid; grid-template-columns: 1fr 1fr 1fr 140px; gap: 10px; align-items: end;">
-                    <div>
-                        <label style="font-size: 12px; color: var(--text2); display: block; margin-bottom: 4px;">Topic / Prompt</label>
-                        <input name="prompt" placeholder="e.g. Quarterly sales review for leadership" style="width: 100%; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); color: var(--text);">
-                    </div>
-                    <div>
-                        <label style="font-size: 12px; color: var(--text2); display: block; margin-bottom: 4px;">Type</label>
-                        <select name="type" style="width: 100%; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); color: var(--text);">
-                            <option>Business Pitch</option><option>Project Report</option><option>Marketing Plan</option>
-                            <option>Education</option><option>Product Launch</option><option>Portfolio</option><option>Research</option>
-                        </select>
-                    </div>
-                    <div>
-                        <label style="font-size: 12px; color: var(--text2); display: block; margin-bottom: 4px;">Tone</label>
-                        <select name="tone" style="width: 100%; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); color: var(--text);">
-                            <option>Professional</option><option>Friendly</option><option>Bold</option><option>Academic</option>
-                        </select>
-                    </div>
-                    <div>
-                        <label style="font-size: 12px; color: var(--text2); display: block; margin-bottom: 4px;">Slides</label>
-                        <select name="count" style="width: 100%; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); color: var(--text);">
-                            <option>6</option><option>8</option><option>10</option><option>12</option>
-                        </select>
-                    </div>
-                </div>
-                <div style="margin-top: 10px; display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
-                    <div>
-                        <label style="font-size: 12px; color: var(--text2); display: block; margin-bottom: 4px;">Audience</label>
-                        <input name="aud" value="General audience" style="width: 100%; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); color: var(--text);">
-                    </div>
-                    <div>
-                        <label style="font-size: 12px; color: var(--text2); display: block; margin-bottom: 4px;">Detail</label>
-                        <select name="detail" style="width: 100%; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); color: var(--text);">
-                            <option>Balanced (4-5 points)</option><option>Brief (3 points)</option><option>Detailed (6 points)</option>
-                        </select>
-                    </div>
-                </div>
-                <div style="margin-top: 12px; display: flex; gap: 10px;">
-                    <button type="submit" id="gen-btn" style="background: var(--accent); color: var(--on-accent); border: none; padding: 10px 20px; border-radius: 8px; font-weight: 600; cursor: pointer;">Generate Presentation</button>
-                    <button type="button" id="clear-btn" style="padding: 10px 16px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); color: var(--text); cursor: pointer;">Clear</button>
-                    <span id="gen-msg" style="color: var(--text2); font-size: 12px; margin-left: auto;"></span>
-                </div>
-            </form>
-
-            <div id="result-wrap" style="display: none;">
-                <div id="preview" style="margin-bottom: 12px;"></div>
-                <div style="display: flex; gap: 8px; flex-wrap: wrap;">
-                    <button id="save-btn" style="background: var(--accent); color: var(--on-accent); border: none; padding: 8px 14px; border-radius: 8px; font-weight: 600; cursor: pointer;">Save to history</button>
-                    <button id="excel-btn" style="padding: 8px 14px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); color: var(--text); cursor: pointer;">Export Excel</button>
-                    <button id="pptx-btn" style="padding: 8px 14px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); color: var(--text); cursor: pointer;">Download PPTX</button>
-                    <span id="save-msg" style="color: var(--text2); font-size: 12px; margin-left: auto;"></span>
-                </div>
-            </div>
-
-            <div id="history-wrap" style="margin-top: 18px; border-top: 1px solid var(--border); padding-top: 12px;">
-                <h3 style="margin: 0 0 8px 0; color: var(--text); font-size: 15px;">My Presentations</h3>
-                <div id="history-list" style="color: var(--text2); font-size: 13px;">loading…</div>
-            </div>
-        </div>
-
-        <script>
-        (function(){
-            var state = {deck: null, id: null};
-            var el = function(id){ return document.getElementById(id); };
-            var genMsg = el('gen-msg'), saveMsg = el('save-msg');
-            var btnSave = el('save-btn'), btnExcel = el('excel-btn'), btnPptx = el('pptx-btn');
-
-            function postJSON(path, body){
-                return fetch(path, {method: 'POST', headers: {'Content-Type': 'application/json', 'X-Requested-With': 'fetch'},
-                    credentials: 'same-origin', body: JSON.stringify(body || {})}).then(function(r){ return r.json(); });
-            }
-            function getJSON(path){
-                return fetch(path, {headers: {'X-Requested-With': 'fetch'}, credentials: 'same-origin'}).then(function(r){ return r.json(); });
-            }
-            function flash(elem, text, ok){
-                elem.textContent = text; elem.style.color = ok ? 'var(--text2)' : '#dc2626';
-                setTimeout(function(){ elem.textContent = ''; }, 3000);
-            }
-
-            fetch('/api/me', {headers: {'X-Requested-With': 'fetch'}, credentials: 'same-origin'}).then(function(r){ return r.json(); }).then(function(m){
-                el('me-badge').textContent = (m.user || 'you') + (m.admin ? ' (admin)' : '') + ' · ' + m.used + '/' + (m.limit || '∞') + ' today';
-            }).catch(function(){});
-
-            el('clear-btn').onclick = function(){
-                el('gen-form').reset(); el('result-wrap').style.display = 'none'; el('preview').innerHTML = '';
-                state.deck = null; state.id = null; flash(genMsg, 'Cleared.', true);
-            };
-
-            el('gen-form').onsubmit = function(e){
-                e.preventDefault();
-                var fd = new FormData(el('gen-form'));
-                var body = {prompt: fd.get('prompt'), type: fd.get('type'), tone: fd.get('tone'),
-                            count: fd.get('count'), aud: fd.get('aud'), detail: fd.get('detail')};
-                if(!body.prompt){ flash(genMsg, 'Please enter a topic.', false); return; }
-                el('gen-btn').disabled = true; el('gen-btn').textContent = 'Generating…';
-                genMsg.textContent = '';
-                postJSON('/api/generate', body).then(function(data){
-                    el('gen-btn').disabled = false; el('gen-btn').textContent = 'Generate Presentation';
-                    if(data.error || data.code){ flash(genMsg, data.error || 'Generation failed.', false); return; }
-                    state.deck = data; state.id = null;
-                    renderPreview(data);
-                    el('result-wrap').style.display = 'block';
-                    flash(genMsg, 'Presentation generated.', true);
-                }).catch(function(){
-                    el('gen-btn').disabled = false; el('gen-btn').textContent = 'Generate Presentation';
-                    flash(genMsg, 'Network error. Please try again.', false);
-                });
-            };
-
-            function renderPreview(deck){
-                var html = '<div style="border: 1px solid var(--border); border-radius: 10px; background: var(--bg); padding: 12px;">';
-                html += '<div style="font-size: 20px; font-weight: 700; color: var(--text); margin-bottom: 4px;">' + escHtml(deck.title || 'Untitled') + '</div>';
-                if(deck.subtitle) html += '<div style="color: var(--text2); font-size: 13px; margin-bottom: 10px;">' + escHtml(deck.subtitle) + '</div>';
-                (deck.slides || []).forEach(function(s, i){
-                    html += '<div style="border: 1px solid var(--border); border-radius: 8px; padding: 10px; margin: 8px 0; background: var(--surface2);">';
-                    html += '<div style="font-weight: 600; color: var(--text);">' + (i+1) + '. ' + escHtml(s.title || '') + '</div>';
-                    (s.bullets || []).forEach(function(b){ html += '<div style="color: var(--text2); font-size: 13px; margin: 2px 0;">• ' + escHtml(b) + '</div>'; });
-                    html += '</div>';
-                });
-                html += '</div>';
-                el('preview').innerHTML = html;
-            }
-            function escHtml(s){ return String(s||'').replace(/[&<>"']/g, function(m){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":"&#39;"}[m]; }); }
-
-            btnSave.onclick = function(){
-                if(!state.deck){ flash(saveMsg, 'Nothing to save.', false); return; }
-                postJSON('/api/history', {deck: state.deck, theme: 'Midnight', id: state.id}).then(function(data){
-                    if(data.error){ flash(saveMsg, data.error, false); return; }
-                    state.id = data.id;
-                    flash(saveMsg, 'Saved to history.', true);
-                    loadHistory();
-                }).catch(function(){ flash(saveMsg, 'Save failed.', false); });
-            };
-            btnExcel.onclick = function(){
-                if(!state.deck){ flash(saveMsg, 'Nothing to export.', false); return; }
-                var f = document.createElement('form'); f.method = 'POST'; f.action = '/api/excel';
-                var i = document.createElement('input'); i.type = 'hidden'; i.name = 'deck'; i.value = JSON.stringify(state.deck);
-                f.appendChild(i); document.body.appendChild(f); f.submit(); document.body.removeChild(f);
-            };
-            btnPptx.onclick = function(){
-                if(!state.deck){ flash(saveMsg, 'Nothing to download.', false); return; }
-                var f = document.createElement('form'); f.method = 'POST'; f.action = '/api/download';
-                var i = document.createElement('input'); i.type = 'hidden'; i.name = 'deck'; i.value = JSON.stringify(state.deck);
-                var t = document.createElement('input'); t.type = 'hidden'; t.name = 'theme'; t.value = 'Midnight';
-                f.appendChild(i); f.appendChild(t); document.body.appendChild(f); f.submit(); document.body.removeChild(f);
-            };
-
-            function loadHistory(){
-                getJSON('/api/history').then(function(data){
-                    if(data.error){ el('history-list').textContent = 'Could not load history.'; return; }
-                    var items = data.items || [];
-                    if(!items.length){ el('history-list').textContent = 'No presentations yet.'; return; }
-                    var html = '<table style="width: 100%; border-collapse: collapse; font-size: 13px;">' +
-                        '<tr><th style="text-align: left; color: var(--text2); padding: 6px 8px; border-bottom: 1px solid var(--border);">Title</th>' +
-                        '<th style="text-align: left; color: var(--text2); padding: 6px 8px; border-bottom: 1px solid var(--border);">Slides</th>' +
-                        '<th style="color: var(--text2); padding: 6px 8px; border-bottom: 1px solid var(--border);">Action</th></tr>';
-                    items.forEach(function(it){
-                        html += '<tr><td style="padding: 6px 8px; border-bottom: 1px solid var(--border); color: var(--text);">' + escHtml(it.title) + '</td>' +
-                            '<td style="padding: 6px 8px; border-bottom: 1px solid var(--border); color: var(--text2);">' + it.slides + '</td>' +
-                            '<td style="padding: 6px 8px; border-bottom: 1px solid var(--border);">' +
-                            '<button onclick="openHist(\'' + it.id + '\')" style="background: var(--accent); color: var(--on-accent); border: none; padding: 4px 10px; border-radius: 6px; cursor: pointer;">Open</button> ' +
-                            '<button onclick="delHist(\'' + it.id + '\')" style="color: #dc2626; border: none; background: transparent; cursor: pointer; font-size: 12px;">Delete</button>' +
-                            '</td></tr>';
-                    });
-                    html += '</table>';
-                    el('history-list').innerHTML = html;
-                }).catch(function(){ el('history-list').textContent = 'Could not load history.'; });
-            }
-            window.openHist = function(hid){
-                getJSON('/api/history/' + hid).then(function(data){
-                    if(data.error){ flash(saveMsg, data.error, false); return; }
-                    state.deck = data.deck; state.id = data.id;
-                    renderPreview(data.deck);
-                    el('result-wrap').style.display = 'block';
-                    flash(saveMsg, 'Opened from history.', true);
-                }).catch(function(){ flash(saveMsg, 'Could not open.', false); });
-            };
-            window.delHist = function(hid){
-                if(!confirm('Delete this presentation?')) return;
-                postJSON('/api/history/delete', {id: hid}).then(function(data){
-                    if(data.error){ flash(saveMsg, data.error, false); return; }
-                    flash(saveMsg, 'Deleted.', true);
-                    loadHistory();
-                }).catch(function(){ flash(saveMsg, 'Delete failed.', false); });
-            };
-            loadHistory();
-        })();
-        </script>
-        '''
-
-    elif tab == 'employees':
-        table_rows = ""
-        if len(employees) == 0:
-            table_rows = '<tr><td colspan="8" style="text-align: center; color: #64748b; padding: 20px;">No members available.</td></tr>'
-        else:
-            for emp in employees:
-                created_dt = esc(emp['created_date'] if 'created_date' in emp.keys() and emp['created_date'] else '2026-11-10')
-                e_name = esc(emp['name'])
-                e_phone = esc(emp['phone'])
-                e_desig = esc(emp['designation'])
-                e_oper = esc(emp['operator'])
-                e_name_js = js_attr(emp['name'])
-                _m_edit = ('<a href="#" onclick="openEditModal(' + str(emp['id']) + ', ' + e_name_js + ', ' + str(emp['balance']) + '); return false;">✏️ Edit</a>') if perm('members', 'edit') else ''
-                _m_del = ('<a href="#" onclick="confirmDelete(' + str(emp['id']) + ', ' + e_name_js + '); return false;" class="delete-item">🗑️ Delete</a>') if perm('members', 'delete') else ''
-                checkbox_cell = f'<td style="width: 30px; text-align: center;"><input type="checkbox" name="emp_ids" value="{emp["id"]}" class="member-checkbox" onchange="checkSelectedCount(\'member-checkbox\', \'bulkDeleteMemberBtn\')"></td>' if perm('members', 'delete') else '<td></td>'
-                
-                table_rows += f'''
-                    <tr>
-                        {checkbox_cell}
-                        <td><b>{e_name}</b></td>
-                        <td>{e_phone}</td>
-                        <td>{e_desig}</td>
-                        <td>{e_oper}</td>
-                        <td style="color: #10b981; font-weight: bold;">৳{emp['balance']}</td>
-                        <td>{created_dt}</td>
-                        <td style="text-align: right;">
-                            <div class="dropdown" id="dropdown-{emp['id']}">
-                                <button type="button" onclick="toggleRowDropdown({emp['id']}, event)" class="dropbtn">⋮</button>
-                                <div class="dropdown-content" id="dropdown-content-{emp['id']}">
-                                    {_m_edit}
-                                    <a href="/print_member/{emp['id']}" target="_blank">🖨️ Print</a>
-                                    {_m_del}
-                                </div>
-                            </div>
-                        </td>
-                    </tr>
-                '''
-            
-        add_form_section = ""
-        if perm('members', 'add'):
-            show_add = request.args.get('show_add') == '1'
-            display_value = 'block' if show_add else 'none'
-            add_form_section = """
-            <div id="addMemberModal" style="display: """ + display_value + """; background: #ffffff; padding: 20px; border-radius: 8px; margin-bottom: 20px; border: 1px solid #e2e8f0; box-shadow: 0 2px 4px rgba(0,0,0,0.02);">
-                <h4 style="margin-top: 0; color: #1e293b;">+ Add New Member</h4>
-                <form id="addMemberForm" action="/add_employee" method="POST" onsubmit="return validateForm()" style="display: grid; grid-template-columns: 1fr 1fr 1fr 1fr 1fr auto; gap: 10px; align-items: end;">
-                    <div>
-                        <label style="font-size: 12px; color: #64748b;">Name</label>
-                        <input type="text" name="name" id="nameInput" placeholder="Full Name">
-                    </div>
-                    <div>
-                        <label style="font-size: 12px; color: #64748b;">Phone</label>
-                        <input type="text" name="phone" id="phoneInput" placeholder="017xxxxxxxx" maxlength="11">
-                    </div>
-                    <div>
-                        <label style="font-size: 12px; color: #64748b;">Designation</label>
-                        <input type="text" name="designation" id="desigInput" placeholder="Designation">
-                    </div>
-                    <div>
-                        <label style="font-size: 12px; color: #64748b;">Operator</label>
-                        <select name="operator" id="operatorSelect">
-                            <option value="GP">GP</option>
-                            <option value="Robi">Robi</option>
-                            <option value="Banglalink">Banglalink</option>
-                            <option value="Airtel">Airtel</option>
-                            <option value="Teletalk">Teletalk</option>
-                        </select>
-                    </div>
-                    <div>
-                        <label style="font-size: 12px; color: #64748b;">Balance (৳)</label>
-                        <input type="number" name="balance" id="balanceInput" placeholder="0" value="0">
-                    </div>
-                    <div>
-                        <button type="submit">Save Member</button>
-                    </div>
-                </form>
-            </div>
-            
-            <script>
-                function validateForm() {
-                    const fields = ['nameInput', 'phoneInput', 'desigInput', 'balanceInput'];
-                    let hasEmpty = false;
-                    
-                    fields.forEach(id => {
-                        const input = document.getElementById(id);
-                        if (!input.value.trim()) {
-                            input.classList.add('invalid-field');
-                            hasEmpty = true;
-                        } else {
-                            input.classList.remove('invalid-field');
-                        }
-                    });
-
-                    if (hasEmpty) {
-                        Swal.fire({
-                            icon: 'error',
-                            title: 'Required Fields Empty',
-                            text: 'Please fill in all the highlighted fields to save the member!',
-                            confirmButtonColor: '#dc2626'
-                        });
-                        return false;
-                    }
-
-                    const phone = document.getElementById('phoneInput').value.trim();
-                    const operator = document.getElementById('operatorSelect').value;
-                    const phoneRegex = /^01[0-9]{9}$/;
-
-                    if (!phoneRegex.test(phone)) {
-                        document.getElementById('phoneInput').classList.add('invalid-field');
-                        Swal.fire({
-                            icon: 'error',
-                            title: 'Invalid Phone Number',
-                            text: 'Please enter a valid 11-digit Bangladeshi mobile number starting with 01.',
-                            confirmButtonColor: '#2563EB'
-                        });
-                        return false;
-                    }
-                    
-                    const prefix = phone.substring(0, 3);
-                    let valid = false;
-                    let msg = '';
-
-                    if (operator === 'GP') {
-                        if (prefix === '017' || prefix === '013') valid = true;
-                        else msg = 'GP number must start with 017 or 013!';
-                    } else if (operator === 'Robi') {
-                        if (prefix === '018') valid = true;
-                        else msg = 'Robi number must start with 018!';
-                    } else if (operator === 'Banglalink') {
-                        if (prefix === '019' || prefix === '014') valid = true;
-                        else msg = 'Banglalink number must start with 019 or 014!';
-                    } else if (operator === 'Airtel') {
-                        if (prefix === '016') valid = true;
-                        else msg = 'Airtel number must start with 016!';
-                    } else if (operator === 'Teletalk') {
-                        if (prefix === '015') valid = true;
-                        else msg = 'Teletalk number must start with 015!';
-                    }
-
-                    if (!valid) {
-                        document.getElementById('phoneInput').classList.add('invalid-field');
-                        Swal.fire({
-                            icon: 'warning',
-                            title: 'Operator Mismatch',
-                            text: msg + ' You selected ' + operator + '.',
-                            confirmButtonColor: '#2563EB'
-                        });
-                        return false;
-                    }
-
-                    return true;
-                }
-            </script>
-            """
-
-        bulk_delete_btn = f'''<button type="button" id="bulkDeleteMemberBtn" onclick="submitBulkDelete('bulkDeleteMemberForm', 'member', 'member-checkbox')" class="btn-danger" style="display: none; padding: 7px 14px; font-weight: bold; margin-right: 8px;">🗑️ Delete Selected</button>''' if perm('members', 'delete') else ""
-        add_button_html = f'''<a href="/dashboard?tab=employees&show_add=1" style="background: #2563EB; color: white; padding: 8px 16px; border-radius: 6px; text-decoration: none; font-size: 14px; font-weight: bold; display: inline-flex; align-items: center; gap: 6px;">+ Add Member</a>''' if perm('members', 'add') else ""
-
-        filter_button_html = '''
-        <div style="position: relative; display: inline-block;">
-            <button type="button" id="filterBtn" onclick="toggleFilterCalendar(event)" style="background: #2563EB; color: white; padding: 8px 16px; border-radius: 6px; border: none; font-size: 14px; font-weight: bold; cursor: pointer; display: inline-flex; align-items: center; gap: 6px;">
-                🔍 Filter
-            </button>
-            <div id="filterCalendarBox" class="filter-dropdown-box">
-                <h4 style="margin-top: 0; font-size: 14px; color: #1e293b; border-bottom: 1px solid #e2e8f0; padding-bottom: 6px;">Filter by Date Range</h4>
-                <form method="GET" action="/dashboard" style="display: flex; flex-direction: column; gap: 10px;">
-                    <input type="hidden" name="tab" value="employees">
-                    <div>
-                        <label style="font-size: 11px; color: #64748b; display: block;">From Date</label>
-                        <input type="date" name="from_date" value="''' + from_date + '''" style="margin-top: 0; padding: 6px;">
-                    </div>
-                    <div>
-                        <label style="font-size: 11px; color: #64748b; display: block;">To Date</label>
-                        <input type="date" name="to_date" value="''' + to_date + '''" style="margin-top: 0; padding: 6px;">
-                    </div>
-                    <div style="display: flex; justify-content: space-between; margin-top: 5px;">
-                        <button type="submit" style="padding: 6px 12px; font-size: 13px;">Apply Filter</button>
-                        <a href="/dashboard?tab=employees" style="font-size: 13px; color: #64748b; text-decoration: none; align-self: center;">Reset</a>
-                    </div>
-                </form>
-            </div>
-        </div>
-        '''
-
-        popup_js = ""
-        if show_no_data_popup:
-            popup_js = f"""
-            <script>
-                document.addEventListener('DOMContentLoaded', function() {{
-                    Swal.fire({{
-                        icon: 'warning',
-                        title: 'No Data Found',
-                        text: 'No member record found between {esc(from_date)} and {esc(to_date)}!',
-                        confirmButtonColor: '#2563EB'
-                    }});
-                }});
-            </script>
-            """
-
-        edit_modal_html = """
-        <div id="editBalanceModal" style="display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.5); z-index: 2000; justify-content: center; align-items: center;">
-            <div style="background: white; padding: 30px; border-radius: 10px; width: 100%; max-width: 400px; box-shadow: 0 10px 25px rgba(0,0,0,0.2);">
-                <h3 style="margin-top: 0; color: #1e293b;">Edit Balance for <span id="editEmpName" style="color: #2563EB;"></span></h3>
-                <form action="/update_balance" method="POST">
-                    <input type="hidden" name="emp_id" id="editEmpId">
-                    <div style="margin-bottom: 20px;">
-                        <label style="font-size: 13px; color: #64748b; font-weight: bold;">New Balance Amount (৳)</label>
-                        <input type="number" name="new_balance" id="editEmpBalance" required style="margin-top: 8px;">
-                    </div>
-                    <div style="display: flex; justify-content: flex-end; gap: 10px;">
-                        <button type="button" onclick="closeEditModal()" style="background: #64748b;">Cancel</button>
-                        <button type="submit" style="background: #10b981;">Save Changes</button>
-                    </div>
-                </form>
-            </div>
-        </div>
-        <script>
-            function openEditModal(id, name, balance) {
-                document.getElementById('editEmpId').value = id;
-                document.getElementById('editEmpName').innerText = name;
-                document.getElementById('editEmpBalance').value = balance;
-                document.getElementById('editBalanceModal').style.display = 'flex';
-            }
-            function closeEditModal() {
-                document.getElementById('editBalanceModal').style.display = 'none';
-            }
-        </script>
-        """
-
-        master_chk = f'<input type="checkbox" id="selectAllMember" onclick="toggleSelectAll(this, \'member-checkbox\', \'bulkDeleteMemberBtn\')">' if perm('members', 'delete') else ''
-
-        # These two boxes are visible to HR only (Admin / Member do not see them)
-        _hr_cards_m = ''
-        if is_hr():
-            _hr_cards_m = (
-                '<div class="metric-card"><div class="metric-icon" style="background: #fee2e2; color: #dc2626;">💰</div>'
-                '<div class="metric-info"><h3>Total Cost Balance</h3><div class="val" style="color: #dc2626;">৳' + str(total_balance) + '</div></div></div>'
-                '<div class="metric-card"><div class="metric-icon" style="background: #fef3c7; color: #d97706;">⚠️</div>'
-                '<div class="metric-info"><h3>Need Balance</h3><div class="val" style="color: #d97706;">৳0</div></div></div>')
-        metrics_cards_html = f'''
-        <div class="metrics-grid">
-            <div class="metric-card">
-                <div class="metric-icon" style="background: #eff6ff; color: #2563EB;">👥</div>
-                <div class="metric-info">
-                    <h3>Total Members</h3>
-                    <div class="val">{total_employees}</div>
-                </div>
-            </div>
-            <div class="metric-card">
-                <div class="metric-icon" style="background: #dcfce7; color: #10b981;">✅</div>
-                <div class="metric-info">
-                    <h3>Active Members</h3>
-                    <div class="val">{total_employees}</div>
-                </div>
-            </div>
-            {_hr_cards_m}
-        </div>
-        '''
-
-        content_area = '''
-        <div class="d3-toolbar">
-            <div style="display: flex; gap: 10px; align-items: center;">
-                ''' + filter_button_html + '''
-                ''' + add_button_html + '''
-            </div>
-        </div>
-
-        ''' + metrics_cards_html + '''
-
-        ''' + add_form_section + '''
-
-        <div class="panel">
-            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 15px;">
-                <h3 style="margin: 0;">👥 All Members List (''' + str(len(employees)) + ''')</h3>
-                <div>''' + bulk_delete_btn + '''</div>
-            </div>
-            <form id="bulkDeleteMemberForm" action="/bulk_delete_members" method="POST">
-                <table>
-                    <thead>
-                        <tr>
-                            <th style="width: 30px; text-align: center;">''' + master_chk + '''</th>
-                            <th>Name</th>
-                            <th>Phone</th>
-                            <th>Designation</th>
-                            <th>Operator</th>
-                            <th>Balance</th>
-                            <th>Date Added</th>
-                            <th style="text-align: right;">Action</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        ''' + table_rows + '''
-                    </tbody>
-                </table>
-            </form>
-        </div>
-        ''' + edit_modal_html + popup_js
-        
     elif tab == 'requisitions':
         req_rows = ""
         if len(requisitions) == 0:
@@ -3350,11 +2804,11 @@ def dashboard():
 
     # ---- 3D page chrome: hero banner + theme-aware wrapper for Members / User Profile / Settings / Reports / Access ----
     _D3_HERO = {
-        'employees': ('👥', 'All Members List', 'Member list, balance and recharge. Add members, update balances and print records.', 'Members', 'Add Member'),
-        'requisitions': ('📋', 'Office Requisition', 'Submit new requisitions, then approve, reject or print them. Every request is tracked here.', 'Requisitions', 'New Req'),
-        'users': ('👤', 'User Profile', 'User accounts, roles and approvals. Create, edit and manage who can sign in.', 'Accounts', 'Add User'),
-        'reports': ('📑', 'Reports', 'Open a folder to view a report. Every report can be printed on paper (A4).', 'Print ready', 'Refresh'),
-        'settings': ('⚙️', 'Settings', 'Manage your system preferences, backup and export.', 'System', None),
+        'employees': ('', 'All Members List', '', 'Members', 'Add Member'),
+        'requisitions': ('', 'Office Requisition', '', 'Requisition', 'Submit'),
+        'users': ('', 'User Profile', '', 'Accounts', 'Add User'),
+        'reports': ('', 'Reports', '', 'Print ready', 'Refresh'),
+        'settings': ('', 'Settings', '', 'System', None),
     }
     if tab in ('employees', 'requisitions', 'users', 'reports', 'settings', 'access'):
         _fund_view = tab == 'settings' and (request.args.get('section') == 'fund' or not perm('settings', 'view')) and perm('fund', 'view')
@@ -3487,6 +2941,10 @@ def api_dashboard_stats():
         'total_expense': total_used,
         'employees_count': len(employees),
         'requisitions_count': len(requisitions),
+        'active_users': sum(int(emp['used'] or 0) > 0 for emp in employees),
+        'new_users': sum(int(emp['balance'] or 0) > 0 for emp in employees),
+        'deactive_users': sum(int(emp['used'] or 0) == 0 and int(emp['balance'] or 0) > 0 for emp in employees),
+        'total_employees': len(employees),
         'trend': {'labels': trend_labels, 'data': trend_data},
         'category': {'labels': cat_labels, 'data': cat_data},
         'budget_vs_expense': {'labels': bv_labels, 'budget': bv_budget, 'expense': bv_expense}
@@ -4354,7 +3812,7 @@ def bulk_delete_members():
         log_act(conn, f"Bulk deleted {len(emp_ids)} members")
         conn.commit()
         conn.close()
-        return redirect(url_for('dashboard', tab='employees', delete_msg=f"Successfully moved <b>{len(emp_ids)}</b> selected member(s) to the recycle bin!"))
+        return redirect(url_for('dashboard', tab='employees', delete_msg=f"Successfully moved {len(emp_ids)} selected member(s) to the recycle bin!"))
         
     return redirect(url_for('dashboard', tab='employees', success_msg="No members were selected."))
 
@@ -4372,7 +3830,7 @@ def delete_requisition(req_id):
     log_act(conn, f"Deleted requisition #{req_id}")
     conn.commit()
     conn.close()
-    return redirect(url_for('dashboard', tab='requisitions', delete_msg=f"Requisition <b>#{req_id}</b> has been moved to the recycle bin."))
+    return redirect(url_for('dashboard', tab='requisitions', delete_msg=f"Requisition #{req_id} has been moved to the recycle bin."))
 
 @app.route('/bulk_delete_requisitions', methods=['POST'])
 def bulk_delete_requisitions():
@@ -4390,7 +3848,7 @@ def bulk_delete_requisitions():
         log_act(conn, f"Bulk deleted {len(req_ids)} requisitions")
         conn.commit()
         conn.close()
-        return redirect(url_for('dashboard', tab='requisitions', delete_msg=f"Successfully moved <b>{len(req_ids)}</b> selected requisition(s) to the recycle bin!"))
+        return redirect(url_for('dashboard', tab='requisitions', delete_msg=f"Successfully moved {len(req_ids)} selected requisition(s) to the recycle bin!"))
         
     return redirect(url_for('dashboard', tab='requisitions', success_msg="No requisitions were selected."))
 
