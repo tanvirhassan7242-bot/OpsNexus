@@ -1,6 +1,10 @@
-from flask import Flask, render_template_string, request, redirect, url_for, session, jsonify, g, has_request_context, Response
+from flask import Flask, render_template_string, request, redirect, url_url_for, session, jsonify, g, has_request_context, Response
 import base64
-from letterhead_data import LETTERHEAD_B64
+try:
+    import importlib
+    LETTERHEAD_B64 = getattr(importlib.import_module("letterhead_data"), "LETTERHEAD_B64", "")
+except ImportError:
+    LETTERHEAD_B64 = ""
 from werkzeug.security import generate_password_hash, check_password_hash
 import random
 import secrets
