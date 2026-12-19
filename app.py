@@ -567,13 +567,19 @@ def _build_theme_css():
     P = ':where(html[data-theme]:not([data-theme="default"])) '
     out = []
     # 1) variables for every theme
+    last_k: str = ''
+    last_t: dict = {}
+    _chart: list = []
+    T: dict = {}
     for k, t in THEMES.items():
+        last_k = k
+        last_t = t
+        _chart = _chart_palette(k, t)
+        T = t
         out.append('html[data-theme="%s"]{--t-bg:%s;--t-surface:%s;--t-surface2:%s;--t-border:%s;--t-inborder:%s;--t-text:%s;--t-text2:%s;--t-muted:%s;--t-accent:%s;--t-hover:%s;--t-soft:%s;--t-head:%s;--t-onaccent:%s;--t-input:%s;color-scheme:%s}' % (
             k, t['bg'], t['surface'], t['surface2'], t['border'], t['inborder'], t['text'], t['text2'], t['muted'],
             t['accent'], t['hover'], t['soft'], t['head'], t['onaccent'], t['inp'], 'dark' if t['dark'] else 'light'))
     # Public theme-adaptive tokens used by the live dashboard (charts/SVG re-sync on theme switch)
-    _chart = _chart_palette(k, t)
-    T = t  # local alias for readability
     out.append('<html data-theme="%(k)s"> {'  # use real element so CSS variables cascade
                '--bg:%(bg)s;--bg-surface:%(surface)s;--bg-surface2:%(surface2)s;'
                '--border:%(border)s;--border-in:%(inborder)s;--text:%(text)s;--text2:%(text2)s;'
@@ -582,7 +588,7 @@ def _build_theme_css():
                '--pink:%(pink)s;--cyan:%(cyan)s;--green:%(green)s;--amber:%(amber)s;'
                '--purple:%(purple)s;--heading:%(head)s;--onaccent:%(onaccent)s;'
                '--input:%(inp)s;--chart-1:%(c1)s;--chart-2:%(c2)s;--chart-3:%(c3)s;--chart-4:%(c4)s;--chart-5:%(c5)s}'
-               % dict(k=k,
+               % dict(k=last_k,
                       bg=T.get('bg','#f4f6f9'), surface=T.get('surface','#ffffff'), surface2=T.get('surface2','#f8fafc'),
                       border=T.get('border','#e2e8f0'), inborder=T.get('inborder','#cbd5e1'),
                       text=T.get('text','#1e293b'), text2=T.get('text2','#475569'), muted=T.get('muted','#64748b'),
@@ -3093,7 +3099,7 @@ def slide_clean_slide(sl):
     bl = sl.get("bullets") if isinstance(sl.get("bullets"), list) else []
     return {"title": slide_clip(sl.get("title"), 150), "emoji": slide_clip(sl.get("emoji"), 8) or "\u2728",
             "image": slide_clip(sl.get("image"), 80), "notes": slide_clip(sl.get("notes"), 800),
-            "bullets": [slide_clip(b, 200) for b in bl[:6]]}
+            "bullets": [slide_clip(b, 200) for b in bl[:6]]}  # type: ignore[reportOptionalSubscript]
 
 def slide_clean_deck(d):
     d = d if isinstance(d, dict) else {}
@@ -3101,7 +3107,7 @@ def slide_clean_deck(d):
     return {"title": slide_clip(d.get("title"), 150), "subtitle": slide_clip(d.get("subtitle"), 250),
             "emoji": slide_clip(d.get("emoji"), 8) or "\u2728", "image": slide_clip(d.get("image"), 80),
             "notes": slide_clip(d.get("notes"), 800), "lang": slide_clip(d.get("lang"), 10),
-            "pics": d.get("pics") is not False, "slides": [slide_clean_slide(x) for x in sl[:12]]}
+            "pics": d.get("pics") is not False, "slides": [slide_clean_slide(x) for x in sl[:12]]}  # type: ignore[reportOptionalSubscript]
 
 def slide_hash_pw(pw, salt):
     return hashlib.pbkdf2_hmac("sha256", pw.encode(), bytes.fromhex(salt), 200_000).hex()
@@ -3204,7 +3210,7 @@ def slide_build(deck, theme, noimg=False):
         fill.gradient_stops[0].color.rgb = slide_rgb(bg1)
         fill.gradient_stops[1].color.rgb = slide_rgb(bg2)
         t = s.shapes.title
-        t.left, t.top, t.width, t.height = In(x), In(y), In(w), In(h)
+        t.left, t.top, t.width, t.height = In(x), In(y), In(w), In(h)  # type: ignore[reportOptionalMemberAccess]
         slide_write(t, [title], size, ink, bold=True, heading=True, anchor=MSO_ANCHOR.MIDDLE)
         return s
 
@@ -3225,7 +3231,7 @@ def slide_build(deck, theme, noimg=False):
     slide_text(s, 0.8, 4.8, 6.4, 1.5, [str(deck.get("subtitle", ""))], 20, ink)
     visual(s, photos[0], deck.get("emoji"), 7.5, 0.9, 5.0, 5.7)
     if deck.get("notes"):
-        s.notes_slide.notes_text_frame.text = deck["notes"]
+        s.notes_slide.notes_text_frame.text = deck["notes"]  # type: ignore[reportOptionalMemberAccess]
 
     for item, data in zip(slides, photos[1:]):
         bullets = [str(b) for b in item.get("bullets", [])[:6]]
@@ -3235,7 +3241,7 @@ def slide_build(deck, theme, noimg=False):
         slide_text(s, 1.0, 2.2, 6.4, 4.4, ["\u2022 " + b for b in bullets], 17 if len(bullets) >= 5 else 20, ink, gap=10)
         visual(s, data, item.get("emoji"), 8.1, 1.9, 4.5, 5.0)
         if item.get("notes"):
-            s.notes_slide.notes_text_frame.text = item["notes"]
+            s.notes_slide.notes_text_frame.text = item["notes"]  # type: ignore[reportOptionalMemberAccess]
     out = io.BytesIO()
     prs.save(out)
     out.seek(0)
@@ -3419,22 +3425,23 @@ def api_excel():
     deck = slide_clean_deck((request.get_json(silent=True) or {}).get("deck"))
     wb = Workbook()
     ws = wb.active
-    ws.title = "Slides"
-    ws.append(["Slide", "Title", "Points", "Speaker notes"])
-    ws.append([1, deck["title"], deck["subtitle"], deck["notes"]])
+    ws = wb.active  # type: ignore[reportOptionalMemberAccess]
+    ws.title = "Slides"  # type: ignore[reportOptionalMemberAccess]
+    ws.append(["Slide", "Title", "Points", "Speaker notes"])  # type: ignore[reportOptionalMemberAccess]
+    ws.append([1, deck["title"], deck["subtitle"], deck["notes"]])  # type: ignore[reportOptionalMemberAccess]
     for n, item in enumerate(deck["slides"], 2):
-        ws.append([n, str(item.get("title", "")), "\n".join("• " + b for b in item["bullets"]), item["notes"]])
-    for row in ws.iter_rows():
+        ws.append([n, str(item.get("title", "")), "\n".join("• " + b for b in item["bullets"]), item["notes"]])  # type: ignore[reportOptionalMemberAccess]
+    for row in ws.iter_rows():  # type: ignore[reportOptionalMemberAccess]
         for cell in row:
             if isinstance(cell.value, str):
                 cell.data_type = "s"
             face = "Kalpurush" if re.search("[\u0980-\u09ff]", str(cell.value)) else "Calibri"
             cell.font = Font(name=face, bold=cell.row == 1, color="FFFFFF" if cell.row == 1 else "000000")
             cell.alignment = Alignment(wrap_text=True, vertical="top")
-    for cell in ws[1]:
+    for cell in ws[1]:  # type: ignore[reportOptionalSubscript]
         cell.fill = PatternFill("solid", fgColor="3B2A8C")
     for col, width in zip("ABCD", (8, 38, 70, 60)):
-        ws.column_dimensions[col].width = width
+        ws.column_dimensions[col].width = width  # type: ignore[reportOptionalMemberAccess]
     out = io.BytesIO()
     wb.save(out)
     out.seek(0)
