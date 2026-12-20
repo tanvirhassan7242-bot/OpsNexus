@@ -702,6 +702,12 @@ html .d3-page .d3-hero .d3-toolbar button{
   text-decoration:none;
   box-shadow:0 4px 0 #9E812F,0 12px 18px -8px rgba(229,193,88,.4)!important;
 }
+html #addMemberBannerButton{
+  background:linear-gradient(180deg,#F3D98B,#E5C158)!important;
+  color:#1A1206!important;
+  border:1px solid #F3D98B!important;
+  box-shadow:0 4px 0 #9E812F,0 12px 18px -8px rgba(229,193,88,.4)!important;
+}
 </style>'''
 
 def d3_hero(icon, title, desc, badge='', dot=False, toolbar=None):
@@ -2202,11 +2208,11 @@ def dashboard():
             used = int(employee['used'] or 0)
             balance = int(employee['balance'] or 0)
             if used > 0:
-                status, status_style = 'Active', 'background:#dcfce7;color:#15803d'
+                status, status_class = 'Active', 'member-status-active'
             elif balance > 0:
-                status, status_style = 'Deactive', 'background:#fef3c7;color:#92400e'
+                status, status_class = 'Deactive', 'member-status-deactive'
             else:
-                status, status_style = 'Inactive', 'background:#e2e8f0;color:#475569'
+                status, status_class = 'Inactive', 'member-status-inactive'
             member_rows.append(
                 f'''<tr>
                   <td>#{serial}</td>
@@ -2214,9 +2220,9 @@ def dashboard():
                   <td>{esc(employee['designation'])}</td>
                   <td>{esc(employee['phone'])}</td>
                   <td>{esc(employee['operator'])}</td>
-                  <td><span style="display:inline-flex;padding:4px 10px;border-radius:999px;font-size:12px;font-weight:700;{status_style}">{status}</span></td>
+                  <td><span class="member-status {status_class}">{status}</span></td>
                   <td class="member-actions-cell">
-                    <button class="member-action-trigger" type="button" aria-label="Actions for {esc(employee['name'])}" aria-haspopup="menu" aria-expanded="false"
+                    <button class="member-action-trigger" type="button" style="background:#111827;" aria-label="Actions for {esc(employee['name'])}" aria-haspopup="menu" aria-expanded="false"
                       data-member-id="{employee['id']}" data-member-name="{esc(employee['name'])}" data-member-phone="{esc(employee['phone'])}"
                       data-member-designation="{esc(employee['designation'])}" data-member-operator="{esc(employee['operator'])}" data-member-balance="{balance}">⋮</button>
                   </td>
@@ -2237,10 +2243,10 @@ def dashboard():
                       <label>Phone<input name="phone" type="tel" inputmode="numeric" pattern="01[0-9]{{9}}" maxlength="11" required></label>
                       <label>Designation<input name="designation" type="text" required></label>
                       <label>Operator<select name="operator" required>{operator_options}</select></label>
-                      <label>Starting Balance<input name="starting_balance" type="number" min="{esc(member_settings.get('min_balance', 0))}" max="{esc(member_settings.get('max_balance', 100000))}" value="{esc(member_settings.get('default_balance', 0))}"></label>
+                      <label>Starting Balance<input name="starting_balance" type="number" min="0" max="{esc(member_settings.get('max_balance', 100000))}" placeholder="0"></label>
                       <div class="add-member-form-actions">
                         <a href="/dashboard?tab=employees">Cancel</a>
-                        <button type="submit">Add Member</button>
+                        <button type="submit" style="background:#E5C158;color:#1A1206;">Add Member</button>
                       </div>
                     </form>
                   </div>
@@ -2251,7 +2257,8 @@ def dashboard():
                   html .d3-page.d3-p-employees #addMemberModal {
                     box-sizing: border-box;
                     padding: 12px;
-                    overflow: hidden;
+                    overflow: auto;
+                    overscroll-behavior: contain;
                     background: rgba(15, 23, 42, .72) !important;
                     border: 0 !important;
                     border-radius: 0 !important;
@@ -2260,43 +2267,45 @@ def dashboard():
                   .add-member-dialog {
                     box-sizing: border-box;
                     width: min(100%, 560px);
+                    min-width: 0;
+                    margin: auto;
                     max-height: 90vh;
                     overflow-x: hidden;
                     overflow-y: auto;
                     padding: 24px;
-                    border: 1px solid var(--d-bord, #d6bd77);
+                    border: 1px solid #E5C158;
                     border-radius: 16px;
-                    background: var(--d-surf, #1e293b);
-                    color: var(--d-text, #e5c158);
-                    box-shadow: 0 20px 56px rgba(0, 0, 0, .55);
+                    background: linear-gradient(165deg, #1F2937, #0B1220);
+                    color: #F8FAFC;
+                    box-shadow: inset 0 1px 0 rgba(243, 217, 139, .2), 0 6px 0 #090E18, 0 24px 48px rgba(0, 0, 0, .55);
                   }
                   .add-member-dialog h3 {
-                    color: var(--d-text, #e5c158);
+                    color: #F3D98B !important;
                   }
                   .add-member-form {
                     display: grid;
                     grid-template-columns: repeat(2, minmax(0, 1fr));
                     gap: 14px;
                   }
-                  .add-member-form label {
+                  html .d3-page.d3-p-employees .add-member-form label {
                     display: grid;
                     min-width: 0;
                     gap: 6px;
-                    color: var(--d-text2, #cbd5e1);
+                    color: #F3D98B !important;
                     font-size: 13px;
                     font-weight: 600;
                   }
-                  .add-member-form input,
-                  .add-member-form select {
+                  html .d3-page.d3-p-employees .add-member-form input,
+                  html .d3-page.d3-p-employees .add-member-form select {
                     display: block;
                     box-sizing: border-box;
                     width: 100%;
                     height: 42px;
                     padding: 0 12px;
-                    border: 1px solid var(--d-bord, #d6bd77);
+                    border: 1px solid #8B753A !important;
                     border-radius: 8px;
-                    background: var(--d-surf2, #172033);
-                    color: var(--d-text, #e5c158);
+                    background: #0B1220 !important;
+                    color: #F8FAFC !important;
                     font: inherit;
                   }
                   .add-member-form input:focus-visible,
@@ -2322,15 +2331,21 @@ def dashboard():
                     min-height: 42px;
                     box-sizing: border-box;
                     padding: 0 16px;
-                    border: 1px solid var(--d-bord, #d6bd77);
+                    border: 1px solid #8B753A;
                     border-radius: 8px;
                     text-decoration: none;
                     font-weight: 700;
+                  }
+                  html .d3-page.d3-p-employees .add-member-form-actions a {
+                    background: #1F2937 !important;
+                    color: #F3D98B !important;
+                    border-color: #8B753A !important;
                   }
                   .d3-page.d3-p-employees .add-member-form-actions button {
                     background: #e5c158 !important;
                     color: #1a1206 !important;
                     cursor: pointer;
+                    box-shadow: 0 4px 0 #9E812F, 0 10px 20px rgba(229, 193, 88, .22);
                   }
                   @media (max-width: 560px) {
                     .add-member-dialog {
@@ -2364,23 +2379,25 @@ def dashboard():
                     text-decoration: none;
                   }
                   .member-actions-cell { text-align: center; }
-                  .member-action-trigger {
+                  html .d3-page.d3-p-employees .member-action-trigger {
                     width: 36px;
                     height: 36px;
-                    border: 1px solid #D6BD77 !important;
+                    border: 1px solid #E5C158 !important;
                     border-radius: 9px;
                     background: #111827 !important;
                     color: #F3D98B !important;
                     font-size: 22px;
                     line-height: 1;
                     cursor: pointer;
-                    box-shadow: none !important;
+                    box-shadow: 0 3px 0 #8B753A, 0 8px 16px rgba(0, 0, 0, .32) !important;
                   }
-                  .member-action-trigger:hover,
-                  .member-action-trigger:focus-visible {
+                  html .d3-page.d3-p-employees .member-action-trigger:hover,
+                  html .d3-page.d3-p-employees .member-action-trigger:focus-visible {
                     outline: 2px solid #E5C158;
                     outline-offset: 2px;
                   }
+                  html .d3-page.d3-p-employees .member-action-trigger:hover { transform: translateY(-1px); }
+                  html .d3-page.d3-p-employees .member-action-trigger:active { transform: translateY(2px); box-shadow: 0 1px 0 #8B753A !important; }
                   .member-action-portal {
                     position: fixed;
                     z-index: 6000;
@@ -2416,12 +2433,16 @@ def dashboard():
                     justify-content: center;
                     box-sizing: border-box;
                     padding: 16px;
+                    overflow: auto;
+                    overscroll-behavior: contain;
                     background: rgba(5, 10, 20, .76);
                   }
                   .member-edit-overlay.open { display: flex; }
                   .member-edit-dialog {
                     box-sizing: border-box;
                     width: min(100%, 560px);
+                    min-width: 0;
+                    margin: auto;
                     max-height: 90vh;
                     overflow-y: auto;
                     padding: 24px;
@@ -2429,7 +2450,7 @@ def dashboard():
                     border-radius: 16px;
                     background: #111827;
                     color: #F3D98B;
-                    box-shadow: 0 22px 60px rgba(0, 0, 0, .55);
+                    box-shadow: inset 0 1px 0 rgba(243, 217, 139, .18), 0 6px 0 #090E18, 0 22px 60px rgba(0, 0, 0, .55);
                   }
                   .member-edit-dialog .user-modal-close {
                     border: 0;
@@ -2491,9 +2512,64 @@ def dashboard():
                     .member-edit-form .member-edit-full,
                     .member-edit-form .member-edit-actions { grid-column: 1; }
                   }
+                  .members-table-wrap {
+                    overflow-x: auto;
+                    border: 1px solid #8B753A;
+                    border-radius: 10px;
+                    padding: 16px;
+                    background: #0B1220;
+                    box-shadow: 0 4px 0 #090E18, 0 18px 34px rgba(0, 0, 0, .28);
+                  }
+                  html .d3-page.d3-p-employees .members-table thead th {
+                    background: linear-gradient(180deg, #1F2937, #111827) !important;
+                    color: #F3D98B !important;
+                    border-color: #8B753A !important;
+                    box-shadow: 0 3px 0 #090E18 !important;
+                  }
+                  html .d3-page.d3-p-employees .members-table tbody td {
+                    background: #111827 !important;
+                    color: #F8FAFC !important;
+                    border-top: 1px solid rgba(229, 193, 88, .3) !important;
+                    border-bottom: 1px solid rgba(229, 193, 88, .3) !important;
+                    box-shadow: 0 4px 0 #090E18 !important;
+                  }
+                  html .d3-page.d3-p-employees .members-table tbody td:first-child {
+                    border-left: 1px solid rgba(229, 193, 88, .3) !important;
+                  }
+                  html .d3-page.d3-p-employees .members-table tbody td:last-child {
+                    border-right: 1px solid rgba(229, 193, 88, .3) !important;
+                  }
+                  html .d3-page.d3-p-employees .members-table tbody tr:hover td {
+                    background: #1F2937 !important;
+                    color: #FFF !important;
+                  }
+                  html .d3-page.d3-p-employees .members-table .member-status {
+                    display: inline-flex;
+                    padding: 4px 10px;
+                    border: 1px solid;
+                    border-radius: 999px;
+                    font-size: 12px;
+                    font-weight: 700;
+                    white-space: nowrap;
+                  }
+                  html .d3-page.d3-p-employees .members-table .member-status-active {
+                    color: #BBF7D0 !important;
+                    background: rgba(34, 197, 94, .13) !important;
+                    border-color: rgba(74, 222, 128, .65) !important;
+                  }
+                  html .d3-page.d3-p-employees .members-table .member-status-deactive {
+                    color: #F3D98B !important;
+                    background: rgba(229, 193, 88, .13) !important;
+                    border-color: #E5C158 !important;
+                  }
+                  html .d3-page.d3-p-employees .members-table .member-status-inactive {
+                    color: #E2E8F0 !important;
+                    background: rgba(148, 163, 184, .14) !important;
+                    border-color: #94A3B8 !important;
+                  }
                 </style>
-                <div style="overflow-x: auto; border: 1px solid var(--border); border-radius: 8px; padding: 16px;">
-                  <table style="width: 100%; border-collapse: collapse; font-size: 13px;">
+                <div class="members-table-wrap">
+                  <table class="members-table" style="width: 100%; border-collapse: collapse; font-size: 13px;">
                     <thead>
                       <tr style="border-bottom: 2px solid var(--border); padding-bottom: 8px;">
                         <th style="width: 6%;">#</th>
@@ -2524,7 +2600,7 @@ def dashboard():
                       <label>Phone<input id="editMemberPhone" name="phone" type="tel" inputmode="numeric" pattern="01[0-9]{{9}}" maxlength="11" required></label>
                       <label>Designation<input id="editMemberDesignation" name="designation" type="text" required></label>
                       <label>Operator<select id="editMemberOperator" name="operator" required>{edit_operator_options}</select></label>
-                      <label>Balance<input id="editMemberBalance" name="balance" type="number" required></label>
+                      <label>Starting Balance<input id="editMemberBalance" name="balance" type="number" min="0" placeholder="0"></label>
                       <div class="member-edit-actions">
                         <button type="button" onclick="closeMemberEditor()">Cancel</button>
                         <button type="submit">Save Changes</button>
@@ -3365,7 +3441,7 @@ def dashboard():
             if tab == 'employees':
                 toolbar_html = ''
                 if perm('members', 'add'):
-                    toolbar_html = '<a href="/dashboard?tab=employees&show_add_member=1"><span aria-hidden="true">+</span> Add Member</a>'
+                    toolbar_html = '<a id="addMemberBannerButton" href="/dashboard?tab=employees&show_add_member=1"><span aria-hidden="true">+</span> Add Member</a>'
             else:
                 toolbar_html = ''
                 if toolbar_label:
@@ -4287,10 +4363,11 @@ def add_employee():
     operator = request.form.get('operator')
     app_settings = load_settings()
     balance_raw = (request.form.get('starting_balance') or request.form.get('balance') or '').strip()
-    balance = to_int(balance_raw, to_int(app_settings.get('default_balance', 0)))
-    if balance_raw == '':
-        balance = to_int(app_settings.get('default_balance', 0))
-    if balance < to_int(app_settings.get('min_balance', 0)) or balance > to_int(app_settings.get('max_balance', 100000)):
+    try:
+        balance = int(balance_raw or 0)
+    except ValueError:
+        return redirect(url_for('dashboard', tab='employees', success_msg='Error: Balance must be a whole number!'))
+    if balance < 0 or balance > to_int(app_settings.get('max_balance', 100000)):
         return redirect(url_for('dashboard', tab='employees', success_msg='Error: Balance is outside the configured limits!'))
     active_ops = app_settings.get('active_operators', DEFAULT_SETTINGS['active_operators'])
     if isinstance(active_ops, str):
@@ -4313,11 +4390,6 @@ def add_employee():
         return redirect(url_for('dashboard', tab='employees', success_msg=f"Error: Phone prefix {prefix} does not match selected operator {operator}!"))
     
     conn = sqlite3.connect(DB_NAME)
-    if not app_settings.get('allow_duplicate_phone', False):
-        duplicate = conn.execute("SELECT 1 FROM employees WHERE phone = ? LIMIT 1", (phone,)).fetchone()
-        if duplicate:
-            conn.close()
-            return redirect(url_for('dashboard', tab='employees', success_msg='Error: This phone number already exists. Enable Allow Duplicate Phone in Settings to reuse it!'))
     conn.execute("INSERT INTO employees (name, phone, designation, operator, balance, used, created_date) VALUES (?, ?, ?, ?, ?, 0, CURRENT_DATE)",
                  (name, phone, designation, operator, balance))
     log_act(conn, f"New member added: {name} ({phone})")
@@ -4337,11 +4409,11 @@ def edit_member():
     phone = request.form.get('phone', '').strip()
     designation = request.form.get('designation', '').strip()
     operator = request.form.get('operator', '').strip()
-    balance_raw = request.form.get('balance', '').strip()
-    if emp_id < 1 or not name or not phone or not designation or not operator or not balance_raw:
+    balance_raw = (request.form.get('balance') or '').strip()
+    if emp_id < 1 or not name or not phone or not designation or not operator:
         return redirect(url_for('dashboard', tab='employees', success_msg='Error: All member fields are required!'))
     try:
-        balance = int(balance_raw)
+        balance = int(balance_raw or 0)
     except ValueError:
         return redirect(url_for('dashboard', tab='employees', success_msg='Error: Balance must be a whole number!'))
 
@@ -4355,8 +4427,8 @@ def edit_member():
 
     old_balance = to_int(emp['balance'])
     balance_out_of_range = (
-        balance < to_int(app_settings.get('min_balance', 0))
-        or balance > to_int(app_settings.get('max_balance', 100000))
+        balance < 0
+        or balance > to_int(app_settings.get('max_balance', 10000000))
     )
     if balance != old_balance and balance_out_of_range:
         conn.close()
@@ -4381,15 +4453,6 @@ def edit_member():
         if phone[:3] not in allowed_prefixes:
             conn.close()
             return redirect(url_for('dashboard', tab='employees', success_msg=f'Error: Phone prefix {phone[:3]} does not match selected operator {operator}!'))
-
-    if phone_changed and not app_settings.get('allow_duplicate_phone', False):
-        duplicate = conn.execute(
-            "SELECT 1 FROM employees WHERE phone = ? AND id != ? LIMIT 1",
-            (phone, emp_id)
-        ).fetchone()
-        if duplicate:
-            conn.close()
-            return redirect(url_for('dashboard', tab='employees', success_msg='Error: This phone number already exists!'))
 
     try:
         updated = conn.execute(
