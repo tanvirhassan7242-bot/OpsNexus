@@ -2129,7 +2129,8 @@ def dashboard():
       </script>
         '''
     elif tab == 'employees':
-        if len(employees) == 0:            emp_rows = "<tr><td colspan="5" style="text-align: center; color: #64748b;">No employees found.</td></tr>"        else:            serial = 1            for emp in employees:                emp_rows += "<tr><td style="width: 30%;">" + esc(emp["name"] if isinstance(emp, dict) else str(emp)) + "</td><td style="width: 25%;"></td><td style="width: 20%;"></td><td style="width: 15%;"></td><td style="width: 10%;"></td></tr>"                <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 18px;">
+        content_area = '''
+                  <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 18px;">
                   <h2 style="margin: 0; color: var(--text); font-size: 20px;">All Members List</h2>
                   <p style="margin: 3px 0 0 0; color: var(--text-muted); font-size: 13px;">List of all system users</p>
                 </div>
