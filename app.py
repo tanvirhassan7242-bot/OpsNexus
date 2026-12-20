@@ -661,6 +661,49 @@ D3_CSS = '<style id="d3Css">\n.d3-page{--d-acc:var(--t-accent,#2563eb);--d-hov:v
 D3_JS = "<script>(function(){\nif(window.__d3tilt)return;window.__d3tilt=1;\nvar mq=function(q){return window.matchMedia&&window.matchMedia(q).matches};\nif(mq('(prefers-reduced-motion:reduce)')||mq('(hover:none)'))return;\ndocument.addEventListener('mousemove',function(e){\n  var el=e.target.closest?e.target.closest('.d3-tilt'):null; if(!el)return;\n  var r=el.getBoundingClientRect(),x=(e.clientX-r.left)/r.width-.5,y=(e.clientY-r.top)/r.height-.5;\n  el.style.transform='perspective(900px) rotateX('+(-y*6).toFixed(2)+'deg) rotateY('+(x*8).toFixed(2)+'deg) translateY(-4px)';\n},{passive:true});\ndocument.addEventListener('mouseout',function(e){\n  var el=e.target.closest?e.target.closest('.d3-tilt'):null;\n  if(el&&!el.contains(e.relatedTarget))el.style.transform='';\n});\n})();</script>"
 
 
+D3_BRAND_HERO_CSS = '''<style id="d3BrandHeroCss">
+html .d3-page .d3-hero{
+  color:#F3D98B!important;
+  background:linear-gradient(135deg,#111827 0%,#1F2937 65%,#29251A 100%)!important;
+  border:1px solid #E5C158!important;
+  box-shadow:inset 0 1px 0 rgba(243,217,139,.24),0 7px 0 -1px #0B1220,0 28px 40px -22px rgba(0,0,0,.7)!important;
+}
+html .d3-page .d3-hero::before{
+  background-image:linear-gradient(rgba(243,217,139,.1) 1px,transparent 1px),linear-gradient(90deg,rgba(243,217,139,.1) 1px,transparent 1px);
+}
+html .d3-page .d3-hero::after{background:radial-gradient(circle,rgba(229,193,88,.48) 0%,transparent 68%)}
+html .d3-page .d3-hero h2{color:#F3D98B!important}
+html .d3-page .d3-hero p{color:rgba(243,217,139,.82)!important}
+html .d3-page .d3-hero p b{color:#FFF!important}
+html .d3-page .d3-hero .d3-ico{
+  color:#F3D98B;
+  background:linear-gradient(145deg,rgba(243,217,139,.26),rgba(229,193,88,.06));
+  border:1px solid rgba(243,217,139,.65);
+  box-shadow:0 6px 0 rgba(0,0,0,.35),0 0 26px rgba(229,193,88,.35),inset 0 1px 0 rgba(243,217,139,.4);
+}
+html .d3-page .d3-hero .d3-badge{color:#F3D98B;background:rgba(229,193,88,.12);border-color:rgba(243,217,139,.5)}
+html .d3-page .d3-hero .d3-badge i{background:#E5C158;box-shadow:0 0 10px #E5C158}
+html .d3-page .d3-hero .d3-toolbar{
+  margin-left:auto;
+  margin-bottom:0!important;
+  padding:0!important;
+  border:0!important;
+  background:transparent!important;
+  box-shadow:none!important;
+}
+html .d3-page .d3-hero .d3-toolbar a,
+html .d3-page .d3-hero .d3-toolbar button{
+  padding:10px 16px;
+  border:1px solid #F3D98B!important;
+  border-radius:9px;
+  background:linear-gradient(180deg,#F3D98B,#E5C158)!important;
+  color:#1A1206!important;
+  font-weight:700;
+  text-decoration:none;
+  box-shadow:0 4px 0 #9E812F,0 12px 18px -8px rgba(229,193,88,.4)!important;
+}
+</style>'''
+
 def d3_hero(icon, title, desc, badge='', dot=False, toolbar=None):
     """3D hero banner used on top of Members / User Profile / Settings / Reports / Access Control."""
     # Only show icon box if icon is non-empty
@@ -677,7 +720,7 @@ def build_theme_head(key):
     t = THEMES.get(key, THEMES['default'])
     js = '<script>if(window.Chart){Chart.defaults.color="%s";Chart.defaults.borderColor="%s";}</script>' % (
         t['text2'] if key != 'default' else '#666666', t['border'] if key != 'default' else 'rgba(0,0,0,0.1)')
-    return THEME_CSS + D3_CSS + js + D3_JS
+    return THEME_CSS + D3_CSS + D3_BRAND_HERO_CSS + js + D3_JS
 
 def get_user_theme(user_key):
     if not user_key:
@@ -2131,7 +2174,7 @@ def dashboard():
     elif tab == 'employees':
         add_member_modal_html = ''
         member_rows = []
-        for employee in employees:
+        for serial, employee in enumerate(employees, 1):
             used = int(employee['used'] or 0)
             balance = int(employee['balance'] or 0)
             if used > 0:
@@ -2142,6 +2185,7 @@ def dashboard():
                 status, status_style = 'Inactive', 'background:#e2e8f0;color:#475569'
             member_rows.append(
                 f'''<tr>
+                  <td>#{serial}</td>
                   <td>{esc(employee['name'])}</td>
                   <td>{esc(employee['designation'])}</td>
                   <td>{esc(employee['phone'])}</td>
@@ -2149,7 +2193,7 @@ def dashboard():
                   <td><span style="display:inline-flex;padding:4px 10px;border-radius:999px;font-size:12px;font-weight:700;{status_style}">{status}</span></td>
                 </tr>'''
             )
-        member_table_body = ''.join(member_rows) or '<tr><td colspan="5" style="text-align:center;color:#94a3b8;">No employees found.</td></tr>'
+        member_table_body = ''.join(member_rows) or '<tr><td colspan="6" style="text-align:center;color:#94a3b8;">No employees found.</td></tr>'
         if perm('members', 'add'):
             member_settings = load_settings()
             active_operators = member_settings.get('active_operators', DEFAULT_SETTINGS['active_operators'])
@@ -2291,10 +2335,10 @@ def dashboard():
                     align-items: center;
                     gap: 8px;
                     padding: 10px 16px;
-                    border: 1px solid rgba(255, 255, 255, .55) !important;
+                    border: 1px solid #F3D98B !important;
                     border-radius: 9px;
-                    background: rgba(255, 255, 255, .16) !important;
-                    color: #fff !important;
+                    background: linear-gradient(180deg, #F3D98B, #E5C158) !important;
+                    color: #1A1206 !important;
                     font-weight: 700;
                     text-decoration: none;
                   }
@@ -2303,10 +2347,11 @@ def dashboard():
                   <table style="width: 100%; border-collapse: collapse; font-size: 13px;">
                     <thead>
                       <tr style="border-bottom: 2px solid var(--border); padding-bottom: 8px;">
-                        <th style="width: 30%;">NAME</th>
-                        <th style="width: 25%;">DESIGNATION</th>
-                        <th style="width: 20%;">PHONE</th>
-                        <th style="width: 15%;">OPERATOR</th>
+                        <th style="width: 7%;">#</th>
+                        <th style="width: 25%;">NAME</th>
+                        <th style="width: 23%;">DESIGNATION</th>
+                        <th style="width: 19%;">PHONE</th>
+                        <th style="width: 16%;">OPERATOR</th>
                         <th style="width: 10%;">STATUS</th>
                       </tr>
                     </thead>
@@ -3028,9 +3073,9 @@ def dashboard():
     # ---- 3D page chrome: hero banner + theme-aware wrapper for Members / User Profile / Settings / Reports / Access ----
     _D3_HERO = {
         'employees': ('', '', '', 'Members', None),
-        'requisitions': ('', '', '', 'Requisition', None),
+        'requisitions': ('', 'Office Requisition', '', '', None),
         'users': ('', 'User Profile', '', 'Accounts', None),
-        'reports': ('', 'Reports', '', 'Print ready', 'Refresh'),
+        'reports': ('', 'Reports', '', 'Print ready', None),
         'settings': ('', 'Settings', '', 'System', None),
     }
     if tab in ('employees', 'requisitions', 'users', 'reports', 'settings', 'access'):
@@ -3042,12 +3087,6 @@ def dashboard():
                 toolbar_html = ''
                 if perm('members', 'add'):
                     toolbar_html = '<a href="/dashboard?tab=employees&show_add_member=1"><span aria-hidden="true">+</span> Add Member</a>'
-            elif tab == 'requisitions':
-                # Build custom toolbar for requisitions tab: Filter + Add New Requisition on the right
-                toolbar_html = '<div class="d3-toolbar" style="justify-content: flex-end; padding: 8px 12px;">'
-                toolbar_html += '<button type="button" id="filterBtn" style="background: #2563EB; color: white; padding: 8px 16px; border-radius: 6px; border: none; font-size: 14px;">🔍 Filter</button>'
-                toolbar_html += '<a href="/dashboard?tab=requisitions&show_add_req=1" style="background: #2563EB; color: white; padding: 8px 16px; border-radius: 6px; text-decoration: none; font-size: 14px; margin-left: 8px;">+ Add New Requisition</a>'
-                toolbar_html += '</div>'
             else:
                 toolbar_html = ''
                 if toolbar_label:
