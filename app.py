@@ -191,6 +191,8 @@ def init_db():
     if not column_exists(cursor, 'employees', 'created_date'):
         cursor.execute("ALTER TABLE employees ADD COLUMN created_date DATE")
         cursor.execute("UPDATE employees SET created_date = date('now') WHERE created_date IS NULL")
+    if not column_exists(cursor, 'employees', 'status'):
+        cursor.execute("ALTER TABLE employees ADD COLUMN status TEXT NOT NULL DEFAULT 'Active'")
 
     cursor.execute('''
         CREATE TABLE IF NOT EXISTS requisitions (
@@ -514,7 +516,7 @@ THEMES = {
     'sand':     _t('Desert Sand',     'Warm beige with copper accent',  False, '#faf6ef', '#fffdf9', '#fbf7f0', '#eadfcb', '#d9c8a8', '#2b2418', '#5a4d38', '#8a7b62', '#b45309', '#92400e', '#fdebc8', '#78350f'),
     'slate':    _t('Cool Slate',      'Minimal grey, executive look',   False, '#eef1f5', '#ffffff', '#f4f6f9', '#d9dee6', '#bcc4d1', '#111827', '#374151', '#6b7280', '#334155', '#1e293b', '#e2e8f0', '#0f172a'),
     'orchid':   _t('Orchid Pink',     'Vibrant fuchsia on light',       False, '#fdf4ff', '#ffffff', '#fef7ff', '#f3d9fa', '#e9b8f5', '#2a1033', '#5b3a66', '#8b6a96', '#c026d3', '#a21caf', '#fae8ff', '#701a75'),
-    'obsidian': _t('Obsidian',       'Dark obsidian + champagne gold', True,  '#0f172a', '#1e293b', '#1e293b', '#F59E0B', '#F59E0B', '#E5C158', '#E5C158', '#94a3b8', '#64748b', '#1e293b', '#E5C158', '#0b1220', onaccent='#1a1206'),
+    'obsidian': _t('Obsidian',       'Dark obsidian + champagne gold', True,  '#0f172a', '#1e293b', '#1e293b', '#8B753A', '#8B753A', '#F8FAFC', '#E5C158', '#94a3b8', '#E5C158', '#D4A93E', '#2A2415', '#0b1220', onaccent='#1a1206'),
     'deepsea':  _t('Deep Sea',        'Dark ocean teal',                True,  '#07181c', '#0c2329', '#112e35', '#1c4650', '#28606c', '#e3f5f7', '#bcdfe3', '#7fa9b0', '#14b8a6', '#0d9488', '#0f3d3b', '#04100f', onaccent='#031a17'),
     'crimson':  _t('Crimson Night',   'Dark mode with red highlights',  True,  '#150a0c', '#1f1013', '#29161a', '#43232a', '#5c3039', '#fbeaec', '#e6c3c8', '#b08a90', '#ef4444', '#dc2626', '#3d1519', '#0d0507'),
     'espresso': _t('Espresso Copper', 'Dark coffee with copper tone',   True,  '#140f0b', '#1e1712', '#281f18', '#3d3025', '#54432f', '#f6efe7', '#dccdb9', '#a8967f', '#d6a05a', '#c28a40', '#3a2b17', '#0c0805', onaccent='#1a1006'),
@@ -534,6 +536,21 @@ THEMES = {
     'ink':      _t('Ink Blue',        'Very dark ink with sky accent',  True,  '#060b16', '#0b1324', '#101b33', '#1c2c4d', '#2a3f69', '#e8f0ff', '#c3d2f0', '#8197be', '#38bdf8', '#0ea5e9', '#0d2a45', '#030610', onaccent='#04202f'),
     'ember':    _t('Ember Glow',      'Dark mode with fiery orange',    True,  '#170d07', '#22130b', '#2d1a0f', '#4a2b18', '#643b21', '#fdf0e6', '#ecd0b8', '#b8957a', '#fb923c', '#f97316', '#42220f', '#0f0804', onaccent='#2a1004'),
     'moss':     _t('Moss Night',      'Dark olive-green calm',          True,  '#0f130c', '#171d12', '#1f2718', '#323f26', '#445433', '#eef5e6', '#d0dcc2', '#97a88a', '#a3e635', '#84cc16', '#2a3815', '#090c06', onaccent='#1a2604'),
+}
+
+THEME_MOTIONS = {
+    'default': 'themeShimmer', 'ocean': 'themeGridPulse', 'emerald': 'themeEmeraldWave',
+    'violet': 'themeNebula', 'sunset': 'themeShimmer', 'rose': 'themeAuroraDrift',
+    'midnight': 'themeGridPulse', 'charcoal': 'themeShimmer', 'forest': 'themeEmeraldWave',
+    'aurora': 'themeAuroraDrift', 'indigo': 'themeGridPulse', 'teal': 'themeEmeraldWave',
+    'sand': 'themeShimmer', 'slate': 'themeGridPulse', 'orchid': 'themeNebula',
+    'obsidian': 'themeShimmer', 'deepsea': 'themeGridPulse', 'crimson': 'themeNebula',
+    'espresso': 'themeShimmer', 'nord': 'themeGridPulse', 'opsnexus': 'themeEmeraldWave',
+    'opsdark': 'themeEmeraldWave', 'sky': 'themeAuroraDrift', 'lime': 'themeEmeraldWave',
+    'mint': 'themeEmeraldWave', 'lavender': 'themeAuroraDrift', 'peach': 'themeShimmer',
+    'gold': 'themeShimmer', 'steel': 'themeGridPulse', 'coral': 'themeAuroraDrift',
+    'graphite': 'themeGridPulse', 'plum': 'themeNebula', 'ink': 'themeGridPulse',
+    'ember': 'themeShimmer', 'moss': 'themeEmeraldWave',
 }
 
 def _inl(props, vals):
@@ -564,34 +581,39 @@ def _chart_palette(k, t):
     return [acc, '#059669', '#ca8a04', '#be123c', '#0891b2']
 
 def _build_theme_css():
-    P = ':where(html[data-theme]:not([data-theme="default"])) '
+    P = ':where(html[data-theme]) '
     out = []
     # 1) variables for every theme
     for k, t in THEMES.items():
-        out.append('html[data-theme="%s"]{--t-bg:%s;--t-surface:%s;--t-surface2:%s;--t-border:%s;--t-inborder:%s;--t-text:%s;--t-text2:%s;--t-muted:%s;--t-accent:%s;--t-hover:%s;--t-soft:%s;--t-head:%s;--t-onaccent:%s;--t-input:%s;color-scheme:%s}' % (
-            k, t['bg'], t['surface'], t['surface2'], t['border'], t['inborder'], t['text'], t['text2'], t['muted'],
-            t['accent'], t['hover'], t['soft'], t['head'], t['onaccent'], t['inp'], 'dark' if t['dark'] else 'light'))
-    # Public theme-adaptive tokens used by the live dashboard (charts/SVG re-sync on theme switch)
-    _chart = _chart_palette(k, t)
-    T = t  # local alias for readability
-    out.append('<html data-theme="%(k)s"> {'  # use real element so CSS variables cascade
-               '--bg:%(bg)s;--bg-surface:%(surface)s;--bg-surface2:%(surface2)s;'
-               '--border:%(border)s;--border-in:%(inborder)s;--text:%(text)s;--text2:%(text2)s;'
-               '--text-muted:%(muted)s;--accent:%(accent)s;--accent-hover:%(hover)s;'
-               '--accent-soft:%(soft)s;--primary:%(primary)s;--warning:%(warning)s;'
-               '--pink:%(pink)s;--cyan:%(cyan)s;--green:%(green)s;--amber:%(amber)s;'
-               '--purple:%(purple)s;--heading:%(head)s;--onaccent:%(onaccent)s;'
-               '--input:%(inp)s;--chart-1:%(c1)s;--chart-2:%(c2)s;--chart-3:%(c3)s;--chart-4:%(c4)s;--chart-5:%(c5)s}'
-               % dict(k=k,
-                      bg=T.get('bg','#f4f6f9'), surface=T.get('surface','#ffffff'), surface2=T.get('surface2','#f8fafc'),
-                      border=T.get('border','#e2e8f0'), inborder=T.get('inborder','#cbd5e1'),
-                      text=T.get('text','#1e293b'), text2=T.get('text2','#475569'), muted=T.get('muted','#64748b'),
-                      accent=T.get('accent','#2563eb'), hover=T.get('hover','#1d4ed8'), soft=T.get('soft','#eff6ff'),
-                      head=T.get('head','#1e293b'), onaccent=T.get('onaccent','#ffffff'), inp=T.get('inp',None),
-                      primary=T.get('primary','#1d4ed8'), warning=T.get('warning','#2563eb'), pink=T.get('pink','#ec4899'),
-                      cyan=T.get('cyan','#06b6d4'), green=T.get('green','#10b981'), amber=T.get('amber','#f59e0b'),
-                      purple=T.get('purple','#8b5cf6'),
-                      c1=_chart[0], c2=_chart[1], c3=_chart[2], c4=_chart[3], c5=_chart[4]))
+        chart = _chart_palette(k, t)
+        accent = '#E5C158' if k == 'obsidian' else t['accent']
+        secondary = '#F3D98B' if k == 'obsidian' else 'color-mix(in srgb,%s 65%%,white)' % accent
+        glow = 'color-mix(in srgb,%s 45%%,transparent)' % accent
+        banner = 'linear-gradient(135deg,%s,color-mix(in srgb,%s 40%%,%s) 62%%,color-mix(in srgb,%s 68%%,%s))' % (
+            t['head'], accent, t['head'], accent, t['head'])
+        out.append(
+            'html[data-theme="%s"]{' % k +
+            '--t-bg:%s;--t-surface:%s;--t-surface2:%s;--t-border:%s;--t-inborder:%s;' % (
+                t['bg'], t['surface'], t['surface2'], t['border'], t['inborder']) +
+            '--t-text:%s;--t-text2:%s;--t-muted:%s;--t-accent:%s;--t-hover:%s;--t-soft:%s;' % (
+                t['text'], t['text2'], t['muted'], accent, t['hover'], t['soft']) +
+            '--t-head:%s;--t-onaccent:%s;--t-input:%s;color-scheme:%s;' % (
+                t['head'], t['onaccent'], t['inp'], 'dark' if t['dark'] else 'light') +
+            '--accent-primary:%s;--accent-secondary:%s;--banner-bg:%s;--banner-border:%s;' % (
+                accent, secondary, banner, accent) +
+            '--glow-color:%s;--card-surface:linear-gradient(165deg,%s,%s);--theme-motion:%s;' % (
+                glow, t['surface'], t['surface2'], THEME_MOTIONS.get(k, 'themeShimmer')) +
+            '--bg:%s;--bg-surface:%s;--bg-surface2:%s;--border:%s;--border-in:%s;' % (
+                t['bg'], t['surface'], t['surface2'], t['border'], t['inborder']) +
+            '--text:%s;--text2:%s;--text-muted:%s;--accent:%s;--accent-hover:%s;--accent-soft:%s;' % (
+                t['text'], t['text2'], t['muted'], accent, t['hover'], t['soft']) +
+            '--primary:%s;--warning:%s;--pink:%s;--cyan:%s;--green:%s;--amber:%s;--purple:%s;' % (
+                t.get('primary', t['hover']), t.get('warning', accent), t.get('pink', '#ec4899'),
+                t.get('cyan', '#06b6d4'), t.get('green', '#10b981'), t.get('amber', '#f59e0b'),
+                t.get('purple', '#8b5cf6')) +
+            '--heading:%s;--onaccent:%s;--input:%s;--chart-1:%s;--chart-2:%s;--chart-3:%s;--chart-4:%s;--chart-5:%s}' % (
+                t['head'], t['onaccent'], t['inp'], chart[0], chart[1], chart[2], chart[3], chart[4])
+        )
     def rule(sels, body):
         out.append(P + ':is(' + sels + '){' + body + '}')
     # 2) page structure
@@ -663,26 +685,26 @@ D3_JS = "<script>(function(){\nif(window.__d3tilt)return;window.__d3tilt=1;\nvar
 
 D3_BRAND_HERO_CSS = '''<style id="d3BrandHeroCss">
 html .d3-page .d3-hero{
-  color:#F3D98B!important;
-  background:linear-gradient(135deg,#111827 0%,#1F2937 65%,#29251A 100%)!important;
-  border:1px solid #E5C158!important;
-  box-shadow:inset 0 1px 0 rgba(243,217,139,.24),0 7px 0 -1px #0B1220,0 28px 40px -22px rgba(0,0,0,.7)!important;
+  color:var(--accent-secondary)!important;
+  background:var(--banner-bg)!important;
+  border:1px solid var(--banner-border)!important;
+  box-shadow:inset 0 1px 0 color-mix(in srgb,var(--accent-secondary) 24%,transparent),0 7px 0 -1px var(--t-head),0 28px 40px -22px var(--d-sh)!important;
 }
 html .d3-page .d3-hero::before{
-  background-image:linear-gradient(rgba(243,217,139,.1) 1px,transparent 1px),linear-gradient(90deg,rgba(243,217,139,.1) 1px,transparent 1px);
+  background-image:linear-gradient(color-mix(in srgb,var(--accent-secondary) 12%,transparent) 1px,transparent 1px),linear-gradient(90deg,color-mix(in srgb,var(--accent-secondary) 12%,transparent) 1px,transparent 1px);
 }
-html .d3-page .d3-hero::after{background:radial-gradient(circle,rgba(229,193,88,.48) 0%,transparent 68%)}
-html .d3-page .d3-hero h2{color:#F3D98B!important}
-html .d3-page .d3-hero p{color:rgba(243,217,139,.82)!important}
-html .d3-page .d3-hero p b{color:#FFF!important}
+html .d3-page .d3-hero::after{background:radial-gradient(circle,var(--glow-color) 0%,transparent 68%)}
+html .d3-page .d3-hero h2{color:var(--accent-secondary)!important}
+html .d3-page .d3-hero p{color:color-mix(in srgb,var(--accent-secondary) 82%,transparent)!important}
+html .d3-page .d3-hero p b{color:var(--t-text)!important}
 html .d3-page .d3-hero .d3-ico{
-  color:#F3D98B;
-  background:linear-gradient(145deg,rgba(243,217,139,.26),rgba(229,193,88,.06));
-  border:1px solid rgba(243,217,139,.65);
-  box-shadow:0 6px 0 rgba(0,0,0,.35),0 0 26px rgba(229,193,88,.35),inset 0 1px 0 rgba(243,217,139,.4);
+  color:var(--accent-secondary);
+  background:linear-gradient(145deg,color-mix(in srgb,var(--accent-secondary) 26%,transparent),color-mix(in srgb,var(--accent-primary) 6%,transparent));
+  border:1px solid color-mix(in srgb,var(--accent-secondary) 65%,transparent);
+  box-shadow:0 6px 0 rgba(0,0,0,.35),0 0 26px var(--glow-color),inset 0 1px 0 color-mix(in srgb,var(--accent-secondary) 40%,transparent);
 }
-html .d3-page .d3-hero .d3-badge{color:#F3D98B;background:rgba(229,193,88,.12);border-color:rgba(243,217,139,.5)}
-html .d3-page .d3-hero .d3-badge i{background:#E5C158;box-shadow:0 0 10px #E5C158}
+html .d3-page .d3-hero .d3-badge{color:var(--accent-secondary);background:color-mix(in srgb,var(--accent-primary) 12%,transparent);border-color:color-mix(in srgb,var(--accent-secondary) 50%,transparent)}
+html .d3-page .d3-hero .d3-badge i{background:var(--accent-primary);box-shadow:0 0 10px var(--glow-color)}
 html .d3-page .d3-hero .d3-toolbar{
   margin-left:auto;
   margin-bottom:0!important;
@@ -694,20 +716,34 @@ html .d3-page .d3-hero .d3-toolbar{
 html .d3-page .d3-hero .d3-toolbar a,
 html .d3-page .d3-hero .d3-toolbar button{
   padding:10px 16px;
-  border:1px solid #F3D98B!important;
+  border:1px solid var(--accent-secondary)!important;
   border-radius:9px;
-  background:linear-gradient(180deg,#F3D98B,#E5C158)!important;
-  color:#1A1206!important;
+  background:linear-gradient(180deg,var(--accent-secondary),var(--accent-primary))!important;
+  color:var(--t-onaccent)!important;
   font-weight:700;
   text-decoration:none;
-  box-shadow:0 4px 0 #9E812F,0 12px 18px -8px rgba(229,193,88,.4)!important;
+  box-shadow:0 4px 0 var(--d-hov),0 12px 18px -8px var(--glow-color)!important;
 }
 html #addMemberBannerButton{
-  background:linear-gradient(180deg,#F3D98B,#E5C158)!important;
-  color:#1A1206!important;
-  border:1px solid #F3D98B!important;
-  box-shadow:0 4px 0 #9E812F,0 12px 18px -8px rgba(229,193,88,.4)!important;
+  background:linear-gradient(180deg,var(--accent-secondary),var(--accent-primary))!important;
+  color:var(--t-onaccent)!important;
+  border:1px solid var(--accent-secondary)!important;
+  box-shadow:0 4px 0 var(--d-hov),0 12px 18px -8px var(--glow-color)!important;
 }
+</style>'''
+
+D3_THEME_MOTION_CSS = '''<style id="d3ThemeMotionCss">
+html .d3-page{--d-acc:var(--accent-primary,var(--t-accent));--d-glow:var(--glow-color);--d-surf:var(--card-surface)}
+html .d3-page .d3-hero{background:var(--banner-bg)!important;border-color:var(--banner-border)!important}
+html .d3-page .d3-hero::before{animation:var(--theme-motion,themeShimmer) 14s ease-in-out infinite;will-change:transform,opacity}
+html .d3-page .d3-hero::after{background:radial-gradient(circle,var(--glow-color) 0%,transparent 68%)!important;will-change:transform,opacity}
+html .d3-page :is(.d3-card,.panel,.users-card,.settings-form,.metric-card,.report-folder){background:var(--card-surface)!important}
+@keyframes themeShimmer{0%,100%{transform:translate3d(-4%,0,0) skewX(-5deg);opacity:.2}50%{transform:translate3d(4%,0,0) skewX(5deg);opacity:.56}}
+@keyframes themeGridPulse{0%,100%{transform:scale(1);opacity:.18}50%{transform:scale(1.035);opacity:.46}}
+@keyframes themeAuroraDrift{0%,100%{transform:translate3d(-1.5%,1%,0) rotate(-.6deg);opacity:.2}50%{transform:translate3d(1.5%,-1%,0) rotate(.6deg);opacity:.52}}
+@keyframes themeEmeraldWave{0%,100%{transform:translate3d(0,1.2%,0) skewY(-.5deg);opacity:.18}50%{transform:translate3d(0,-1.2%,0) skewY(.5deg);opacity:.5}}
+@keyframes themeNebula{0%,100%{transform:scale(.99) rotate(-.8deg);opacity:.22}50%{transform:scale(1.04) rotate(.8deg);opacity:.56}}
+@media(prefers-reduced-motion:reduce){html .d3-page .d3-hero::before,html .d3-page .d3-hero::after{animation:none!important;will-change:auto}}
 </style>'''
 
 def d3_hero(icon, title, desc, badge='', dot=False, toolbar=None):
@@ -726,19 +762,19 @@ def build_theme_head(key):
     t = THEMES.get(key, THEMES['default'])
     js = '<script>if(window.Chart){Chart.defaults.color="%s";Chart.defaults.borderColor="%s";}</script>' % (
         t['text2'] if key != 'default' else '#666666', t['border'] if key != 'default' else 'rgba(0,0,0,0.1)')
-    return THEME_CSS + D3_CSS + D3_BRAND_HERO_CSS + js + D3_JS
+    return THEME_CSS + D3_CSS + D3_BRAND_HERO_CSS + D3_THEME_MOTION_CSS + js + D3_JS
 
 def get_user_theme(user_key):
     if not user_key:
-        return 'default'
+        return 'obsidian'
     try:
         c = sqlite3.connect(DB_NAME)
         c.execute('CREATE TABLE IF NOT EXISTS user_themes(user_key TEXT PRIMARY KEY, theme TEXT NOT NULL)')
         row = c.execute('SELECT theme FROM user_themes WHERE user_key=?', (str(user_key).strip().lower(),)).fetchone()
         c.close()
     except sqlite3.Error:
-        return 'default'
-    return row[0] if row and row[0] in THEMES else 'default'
+        return 'obsidian'
+    return row[0] if row and row[0] in THEMES else 'obsidian'
 
 def set_user_theme(user_key, theme):
     c = sqlite3.connect(DB_NAME)
@@ -796,7 +832,7 @@ def theme_picker_html(current):
 </div>
 <script>
 (function(){
-  var saved = document.documentElement.getAttribute('data-theme') || 'default';
+  var saved = document.documentElement.getAttribute('data-theme') || 'obsidian';
   document.querySelectorAll('.tp-card input').forEach(function(r){
     r.addEventListener('change', function(){
       document.querySelectorAll('.tp-card').forEach(function(c){ c.classList.remove('sel'); });
@@ -817,7 +853,7 @@ def theme_picker_html(current):
 
 BASE_TEMPLATE = '''
 <!DOCTYPE html>
-<html lang="en" data-theme="{{ theme_key|default('default') }}">
+<html lang="en" data-theme="{{ theme_key|default('obsidian') }}">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -1958,10 +1994,10 @@ def dashboard():
     total_requisitions = len(requisitions)
     approved_requisitions = len([r for r in requisitions if r['status'] == 'Approved'])
 
-    # New KPI data: active/inactive/new users (based on balance/used patterns from DB)
-    active_users = len([emp for emp in employees if int(emp['used'] or 0) > 0])
+    # Member activity KPIs use saved status; the new-member count remains balance-based.
+    active_users = len([emp for emp in employees if emp['status'] == 'Active'])
     new_users = len([emp for emp in employees if int(emp['balance'] or 0) > 0])
-    deactive_users = len([emp for emp in employees if int(emp['used'] or 0) == 0 and int(emp['balance'] or 0) > 0])
+    deactive_users = len([emp for emp in employees if emp['status'] == 'Deactive'])
     conn.close()
     
     avatar_html = f'<img src="{profile_pic_e}" alt="Profile">' if profile_pic else esc(name[0].upper() if name else '?')
@@ -2104,7 +2140,7 @@ def dashboard():
             <div class="kpi-info">
               <h3 style="margin:0 0 6px 0; color: var(--text2); font-size: 12px; text-transform: uppercase; letter-spacing: .4px;">Active Users</h3>
               <div class="kpi-val" id="kpi-active">0</div>
-              <div class="kpi-sub" style="color: var(--text-muted); font-size: 11px;">used > 0</div>
+              <div class="kpi-sub" style="color: var(--text-muted); font-size: 11px;">status = Active</div>
             </div>
           </div>
         </a>
@@ -2124,7 +2160,7 @@ def dashboard():
             <div class="kpi-info">
               <h3 style="margin:0 0 6px 0; color: var(--text2); font-size: 12px; text-transform: uppercase; letter-spacing: .4px;">Deactive Users</h3>
               <div class="kpi-val" id="kpi-deactive">0</div>
-              <div class="kpi-sub" style="color: var(--text-muted); font-size: 11px;">used == 0 and balance > 0</div>
+              <div class="kpi-sub" style="color: var(--text-muted); font-size: 11px;">status = Deactive</div>
             </div>
           </div>
         </a>
@@ -2205,14 +2241,12 @@ def dashboard():
         can_print_member = perm('members', 'view')
         member_rows = []
         for serial, employee in enumerate(employees, 1):
-            used = int(employee['used'] or 0)
             balance = int(employee['balance'] or 0)
-            if used > 0:
+            member_status = 'Active' if str(employee['status'] or '').casefold() == 'active' else 'Deactive'
+            if member_status == 'Active':
                 status, status_class = 'Active', 'member-status-active'
-            elif balance > 0:
-                status, status_class = 'Deactive', 'member-status-deactive'
             else:
-                status, status_class = 'Inactive', 'member-status-inactive'
+                status, status_class = 'Deactive', 'member-status-deactive'
             member_rows.append(
                 f'''<tr>
                   <td>#{serial}</td>
@@ -2222,9 +2256,10 @@ def dashboard():
                   <td>{esc(employee['operator'])}</td>
                   <td><span class="member-status {status_class}">{status}</span></td>
                   <td class="member-actions-cell">
-                    <button class="member-action-trigger" type="button" style="background:#111827;" aria-label="Actions for {esc(employee['name'])}" aria-haspopup="menu" aria-expanded="false"
+                    <button class="member-action-trigger" type="button" aria-label="Actions for {esc(employee['name'])}" aria-haspopup="menu" aria-expanded="false"
                       data-member-id="{employee['id']}" data-member-name="{esc(employee['name'])}" data-member-phone="{esc(employee['phone'])}"
-                      data-member-designation="{esc(employee['designation'])}" data-member-operator="{esc(employee['operator'])}" data-member-balance="{balance}">⋮</button>
+                      data-member-designation="{esc(employee['designation'])}" data-member-operator="{esc(employee['operator'])}"
+                      data-member-balance="{balance}" data-member-status="{status}">⋮</button>
                   </td>
                 </tr>'''
             )
@@ -2246,7 +2281,7 @@ def dashboard():
                       <label>Starting Balance<input name="starting_balance" type="number" min="0" max="{esc(member_settings.get('max_balance', 100000))}" placeholder="0"></label>
                       <div class="add-member-form-actions">
                         <a href="/dashboard?tab=employees">Cancel</a>
-                        <button type="submit" style="background:#E5C158;color:#1A1206;">Add Member</button>
+                        <button type="submit">Add Member</button>
                       </div>
                     </form>
                   </div>
@@ -2273,14 +2308,14 @@ def dashboard():
                     overflow-x: hidden;
                     overflow-y: auto;
                     padding: 24px;
-                    border: 1px solid #E5C158;
+                    border: 1px solid var(--banner-border);
                     border-radius: 16px;
-                    background: linear-gradient(165deg, #1F2937, #0B1220);
-                    color: #F8FAFC;
-                    box-shadow: inset 0 1px 0 rgba(243, 217, 139, .2), 0 6px 0 #090E18, 0 24px 48px rgba(0, 0, 0, .55);
+                    background: var(--card-surface);
+                    color: var(--t-text);
+                    box-shadow: inset 0 1px 0 color-mix(in srgb,var(--accent-secondary) 20%,transparent), 0 6px 0 var(--t-head), 0 24px 48px rgba(0, 0, 0, .55);
                   }
                   .add-member-dialog h3 {
-                    color: #F3D98B !important;
+                    color: var(--accent-secondary) !important;
                   }
                   .add-member-form {
                     display: grid;
@@ -2291,7 +2326,7 @@ def dashboard():
                     display: grid;
                     min-width: 0;
                     gap: 6px;
-                    color: #F3D98B !important;
+                    color: var(--accent-secondary) !important;
                     font-size: 13px;
                     font-weight: 600;
                   }
@@ -2302,15 +2337,15 @@ def dashboard():
                     width: 100%;
                     height: 42px;
                     padding: 0 12px;
-                    border: 1px solid #8B753A !important;
+                    border: 1px solid var(--banner-border) !important;
                     border-radius: 8px;
-                    background: #0B1220 !important;
-                    color: #F8FAFC !important;
+                    background: var(--t-input) !important;
+                    color: var(--t-text) !important;
                     font: inherit;
                   }
                   .add-member-form input:focus-visible,
                   .add-member-form select:focus-visible {
-                    outline: 2px solid #e5c158;
+                    outline: 2px solid var(--accent-primary);
                     outline-offset: 1px;
                   }
                   .add-member-form-full,
@@ -2331,21 +2366,21 @@ def dashboard():
                     min-height: 42px;
                     box-sizing: border-box;
                     padding: 0 16px;
-                    border: 1px solid #8B753A;
+                    border: 1px solid var(--banner-border);
                     border-radius: 8px;
                     text-decoration: none;
                     font-weight: 700;
                   }
                   html .d3-page.d3-p-employees .add-member-form-actions a {
-                    background: #1F2937 !important;
-                    color: #F3D98B !important;
-                    border-color: #8B753A !important;
+                    background: var(--t-surface2) !important;
+                    color: var(--accent-secondary) !important;
+                    border-color: var(--banner-border) !important;
                   }
                   .d3-page.d3-p-employees .add-member-form-actions button {
-                    background: #e5c158 !important;
-                    color: #1a1206 !important;
+                    background: linear-gradient(180deg,var(--accent-secondary),var(--accent-primary)) !important;
+                    color: var(--t-onaccent) !important;
                     cursor: pointer;
-                    box-shadow: 0 4px 0 #9E812F, 0 10px 20px rgba(229, 193, 88, .22);
+                    box-shadow: 0 4px 0 var(--d-hov), 0 10px 20px var(--glow-color);
                   }
                   @media (max-width: 560px) {
                     .add-member-dialog {
@@ -2371,41 +2406,46 @@ def dashboard():
                     align-items: center;
                     gap: 8px;
                     padding: 10px 16px;
-                    border: 1px solid #F3D98B !important;
+                    border: 1px solid var(--accent-secondary) !important;
                     border-radius: 9px;
-                    background: linear-gradient(180deg, #F3D98B, #E5C158) !important;
-                    color: #1A1206 !important;
+                    background: linear-gradient(180deg,var(--accent-secondary),var(--accent-primary)) !important;
+                    color: var(--t-onaccent) !important;
                     font-weight: 700;
                     text-decoration: none;
                   }
                   .member-actions-cell { text-align: center; }
                   html .d3-page.d3-p-employees .member-action-trigger {
+                    display: inline-flex;
+                    align-items: center;
+                    justify-content: center;
                     width: 36px;
                     height: 36px;
-                    border: 1px solid #E5C158 !important;
+                    visibility: visible;
+                    opacity: 1;
+                    border: 1px solid var(--banner-border) !important;
                     border-radius: 9px;
-                    background: #111827 !important;
-                    color: #F3D98B !important;
+                    background: var(--t-surface2) !important;
+                    color: var(--accent-secondary) !important;
                     font-size: 22px;
                     line-height: 1;
                     cursor: pointer;
-                    box-shadow: 0 3px 0 #8B753A, 0 8px 16px rgba(0, 0, 0, .32) !important;
+                    box-shadow: 0 3px 0 var(--d-hov), 0 8px 16px var(--glow-color) !important;
                   }
                   html .d3-page.d3-p-employees .member-action-trigger:hover,
                   html .d3-page.d3-p-employees .member-action-trigger:focus-visible {
-                    outline: 2px solid #E5C158;
+                    outline: 2px solid var(--accent-primary);
                     outline-offset: 2px;
                   }
                   html .d3-page.d3-p-employees .member-action-trigger:hover { transform: translateY(-1px); }
-                  html .d3-page.d3-p-employees .member-action-trigger:active { transform: translateY(2px); box-shadow: 0 1px 0 #8B753A !important; }
+                  html .d3-page.d3-p-employees .member-action-trigger:active { transform: translateY(2px); box-shadow: 0 1px 0 var(--d-hov) !important; }
                   .member-action-portal {
                     position: fixed;
                     z-index: 6000;
                     min-width: 168px;
                     padding: 6px;
-                    border: 1px solid #E5C158;
+                    border: 1px solid var(--banner-border);
                     border-radius: 10px;
-                    background: #111827;
+                    background: var(--card-surface);
                     box-shadow: 0 16px 38px rgba(0, 0, 0, .45);
                   }
                   .member-action-portal[hidden] { display: none !important; }
@@ -2416,12 +2456,12 @@ def dashboard():
                     border: 0;
                     border-radius: 6px;
                     background: transparent;
-                    color: #F3D98B;
+                    color: var(--accent-secondary);
                     font: inherit;
                     text-align: left;
                     cursor: pointer;
                   }
-                  .member-action-portal button:hover:not(:disabled) { background: rgba(229, 193, 88, .16); }
+                  .member-action-portal button:hover:not(:disabled) { background: color-mix(in srgb,var(--accent-primary) 16%,transparent); }
                   .member-action-portal button[data-member-action="delete"] { color: #FCA5A5; }
                   .member-action-portal button:disabled { opacity: .48; cursor: not-allowed; }
                   .member-edit-overlay {
@@ -2446,16 +2486,16 @@ def dashboard():
                     max-height: 90vh;
                     overflow-y: auto;
                     padding: 24px;
-                    border: 1px solid #E5C158;
+                    border: 1px solid var(--banner-border);
                     border-radius: 16px;
-                    background: #111827;
-                    color: #F3D98B;
-                    box-shadow: inset 0 1px 0 rgba(243, 217, 139, .18), 0 6px 0 #090E18, 0 22px 60px rgba(0, 0, 0, .55);
+                    background: var(--card-surface);
+                    color: var(--t-text);
+                    box-shadow: inset 0 1px 0 color-mix(in srgb,var(--accent-secondary) 18%,transparent), 0 6px 0 var(--t-head), 0 22px 60px rgba(0, 0, 0, .55);
                   }
                   .member-edit-dialog .user-modal-close {
                     border: 0;
                     background: transparent;
-                    color: #F3D98B;
+                    color: var(--accent-secondary);
                     font-size: 26px;
                     cursor: pointer;
                   }
@@ -2468,7 +2508,7 @@ def dashboard():
                     display: grid;
                     min-width: 0;
                     gap: 6px;
-                    color: #E5C158;
+                    color: var(--accent-primary);
                     font-size: 13px;
                     font-weight: 600;
                   }
@@ -2478,10 +2518,10 @@ def dashboard():
                     width: 100%;
                     height: 42px;
                     padding: 0 12px;
-                    border: 1px solid #8B753A;
+                    border: 1px solid var(--banner-border);
                     border-radius: 8px;
-                    background: #1F2937;
-                    color: #F3D98B;
+                    background: var(--t-input);
+                    color: var(--t-text);
                     font: inherit;
                   }
                   .member-edit-form .member-edit-full,
@@ -2495,16 +2535,16 @@ def dashboard():
                   .member-edit-actions button {
                     min-height: 40px;
                     padding: 0 14px;
-                    border: 1px solid #E5C158;
+                    border: 1px solid var(--banner-border);
                     border-radius: 8px;
-                    background: linear-gradient(180deg, #F3D98B, #E5C158);
-                    color: #1A1206;
+                    background: linear-gradient(180deg,var(--accent-secondary),var(--accent-primary));
+                    color: var(--t-onaccent);
                     font-weight: 700;
                     cursor: pointer;
                   }
                   .member-edit-actions button[type="button"] {
                     background: transparent;
-                    color: #F3D98B;
+                    color: var(--accent-secondary);
                   }
                   @media (max-width: 560px) {
                     .member-edit-dialog { padding: 18px; }
@@ -2514,34 +2554,34 @@ def dashboard():
                   }
                   .members-table-wrap {
                     overflow-x: auto;
-                    border: 1px solid #8B753A;
+                    border: 1px solid var(--banner-border);
                     border-radius: 10px;
                     padding: 16px;
-                    background: #0B1220;
-                    box-shadow: 0 4px 0 #090E18, 0 18px 34px rgba(0, 0, 0, .28);
+                    background: var(--card-surface);
+                    box-shadow: 0 4px 0 var(--t-head), 0 18px 34px rgba(0, 0, 0, .28);
                   }
                   html .d3-page.d3-p-employees .members-table thead th {
-                    background: linear-gradient(180deg, #1F2937, #111827) !important;
-                    color: #F3D98B !important;
-                    border-color: #8B753A !important;
-                    box-shadow: 0 3px 0 #090E18 !important;
+                    background: var(--banner-bg) !important;
+                    color: var(--accent-secondary) !important;
+                    border-color: var(--banner-border) !important;
+                    box-shadow: 0 3px 0 var(--t-head) !important;
                   }
                   html .d3-page.d3-p-employees .members-table tbody td {
-                    background: #111827 !important;
-                    color: #F8FAFC !important;
-                    border-top: 1px solid rgba(229, 193, 88, .3) !important;
-                    border-bottom: 1px solid rgba(229, 193, 88, .3) !important;
-                    box-shadow: 0 4px 0 #090E18 !important;
+                    background: var(--t-surface) !important;
+                    color: var(--t-text) !important;
+                    border-top: 1px solid color-mix(in srgb,var(--banner-border) 30%,transparent) !important;
+                    border-bottom: 1px solid color-mix(in srgb,var(--banner-border) 30%,transparent) !important;
+                    box-shadow: 0 4px 0 var(--t-head) !important;
                   }
                   html .d3-page.d3-p-employees .members-table tbody td:first-child {
-                    border-left: 1px solid rgba(229, 193, 88, .3) !important;
+                    border-left: 1px solid color-mix(in srgb,var(--banner-border) 30%,transparent) !important;
                   }
                   html .d3-page.d3-p-employees .members-table tbody td:last-child {
-                    border-right: 1px solid rgba(229, 193, 88, .3) !important;
+                    border-right: 1px solid color-mix(in srgb,var(--banner-border) 30%,transparent) !important;
                   }
                   html .d3-page.d3-p-employees .members-table tbody tr:hover td {
-                    background: #1F2937 !important;
-                    color: #FFF !important;
+                    background: var(--t-soft) !important;
+                    color: var(--t-text) !important;
                   }
                   html .d3-page.d3-p-employees .members-table .member-status {
                     display: inline-flex;
@@ -2558,9 +2598,9 @@ def dashboard():
                     border-color: rgba(74, 222, 128, .65) !important;
                   }
                   html .d3-page.d3-p-employees .members-table .member-status-deactive {
-                    color: #F3D98B !important;
-                    background: rgba(229, 193, 88, .13) !important;
-                    border-color: #E5C158 !important;
+                    color: var(--accent-secondary) !important;
+                    background: color-mix(in srgb,var(--accent-primary) 13%,transparent) !important;
+                    border-color: var(--accent-primary) !important;
                   }
                   html .d3-page.d3-p-employees .members-table .member-status-inactive {
                     color: #E2E8F0 !important;
@@ -2591,7 +2631,7 @@ def dashboard():
                 <div id="editMemberModal" class="member-edit-overlay" role="dialog" aria-modal="true" aria-hidden="true" aria-labelledby="editMemberTitle">
                   <div class="member-edit-dialog">
                     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:18px;">
-                      <h3 id="editMemberTitle" style="margin:0;color:#F3D98B;">Edit Member</h3>
+                      <h3 id="editMemberTitle" style="margin:0;color:var(--accent-secondary);">Edit Member</h3>
                       <button type="button" class="user-modal-close" aria-label="Close Edit Member form" onclick="closeMemberEditor()">×</button>
                     </div>
                     <form class="member-edit-form" method="POST" action="/edit_member">
@@ -2601,6 +2641,7 @@ def dashboard():
                       <label>Designation<input id="editMemberDesignation" name="designation" type="text" required></label>
                       <label>Operator<select id="editMemberOperator" name="operator" required>{edit_operator_options}</select></label>
                       <label>Starting Balance<input id="editMemberBalance" name="balance" type="number" min="0" placeholder="0"></label>
+                      <label>Status<select id="editMemberStatus" name="status" required><option value="Active">Active</option><option value="Deactive">Deactive</option></select></label>
                       <div class="member-edit-actions">
                         <button type="button" onclick="closeMemberEditor()">Cancel</button>
                         <button type="submit">Save Changes</button>
@@ -2668,6 +2709,7 @@ def dashboard():
                     document.getElementById('editMemberDesignation').value = member.designation;
                     document.getElementById('editMemberOperator').value = member.operator;
                     document.getElementById('editMemberBalance').value = member.balance;
+                    document.getElementById('editMemberStatus').value = member.status;
                     editor.classList.add('open');
                     editor.setAttribute('aria-hidden', 'false');
                     document.body.style.overflow = 'hidden';
@@ -2690,7 +2732,8 @@ def dashboard():
                         phone: activeTrigger.dataset.memberPhone,
                         designation: activeTrigger.dataset.memberDesignation,
                         operator: activeTrigger.dataset.memberOperator,
-                        balance: activeTrigger.dataset.memberBalance
+                        balance: activeTrigger.dataset.memberBalance,
+                        status: activeTrigger.dataset.memberStatus
                       };
                       closeMenu();
                       if (action.dataset.memberAction === 'edit') openMemberEditor(member);
@@ -3542,7 +3585,7 @@ def api_dashboard_stats():
         return jsonify(error='not logged in'), 401
     conn = sqlite3.connect(DB_NAME)
     conn.row_factory = sqlite3.Row
-    employees = conn.execute('SELECT name, balance, used FROM employees').fetchall()
+    employees = conn.execute('SELECT name, balance, used, status FROM employees').fetchall()
     requisitions = conn.execute('SELECT id, status FROM requisitions').fetchall()
     conn.close()
     total_balance = sum(int(emp['balance'] or 0) for emp in employees)
@@ -3569,9 +3612,9 @@ def api_dashboard_stats():
         'total_expense': total_used,
         'employees_count': len(employees),
         'requisitions_count': len(requisitions),
-        'active_users': sum(int(emp['used'] or 0) > 0 for emp in employees),
+        'active_users': sum(emp['status'] == 'Active' for emp in employees),
         'new_users': sum(int(emp['balance'] or 0) > 0 for emp in employees),
-        'deactive_users': sum(int(emp['used'] or 0) == 0 and int(emp['balance'] or 0) > 0 for emp in employees),
+        'deactive_users': sum(emp['status'] == 'Deactive' for emp in employees),
         'total_employees': len(employees),
         'trend': {'labels': trend_labels, 'data': trend_data},
         'category': {'labels': cat_labels, 'data': cat_data},
@@ -4390,7 +4433,7 @@ def add_employee():
         return redirect(url_for('dashboard', tab='employees', success_msg=f"Error: Phone prefix {prefix} does not match selected operator {operator}!"))
     
     conn = sqlite3.connect(DB_NAME)
-    conn.execute("INSERT INTO employees (name, phone, designation, operator, balance, used, created_date) VALUES (?, ?, ?, ?, ?, 0, CURRENT_DATE)",
+    conn.execute("INSERT INTO employees (name, phone, designation, operator, balance, used, status, created_date) VALUES (?, ?, ?, ?, ?, 0, 'Active', CURRENT_DATE)",
                  (name, phone, designation, operator, balance))
     log_act(conn, f"New member added: {name} ({phone})")
     if balance > 0:
@@ -4409,8 +4452,9 @@ def edit_member():
     phone = request.form.get('phone', '').strip()
     designation = request.form.get('designation', '').strip()
     operator = request.form.get('operator', '').strip()
+    status = request.form.get('status', '').strip()
     balance_raw = (request.form.get('balance') or '').strip()
-    if emp_id < 1 or not name or not phone or not designation or not operator:
+    if emp_id < 1 or not name or not phone or not designation or not operator or status not in ('Active', 'Deactive'):
         return redirect(url_for('dashboard', tab='employees', success_msg='Error: All member fields are required!'))
     try:
         balance = int(balance_raw or 0)
@@ -4456,8 +4500,8 @@ def edit_member():
 
     try:
         updated = conn.execute(
-            "UPDATE employees SET name = ?, phone = ?, designation = ?, operator = ?, balance = ? WHERE id = ?",
-            (name, phone, designation, operator, balance, emp_id)
+            "UPDATE employees SET name = ?, phone = ?, designation = ?, operator = ?, balance = ?, status = ? WHERE id = ?",
+            (name, phone, designation, operator, balance, status, emp_id)
         )
     except sqlite3.IntegrityError:
         conn.close()
