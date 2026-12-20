@@ -1874,11 +1874,11 @@ def dashboard():
     show_no_data_popup = False
     if tab == 'employees':
         if from_date and to_date:
-            employees = conn.execute("SELECT * FROM employees WHERE created_date BETWEEN ? AND ?", (from_date, to_date)).fetchall()
+            employees = conn.execute("SELECT * FROM employees WHERE created_date BETWEEN ? AND ? ORDER BY id DESC", (from_date, to_date)).fetchall()
             if len(employees) == 0:
                 show_no_data_popup = True
         else:
-            employees = conn.execute("SELECT * FROM employees").fetchall()
+            employees = conn.execute("SELECT * FROM employees ORDER BY id DESC").fetchall()
     else:
         employees = conn.execute("SELECT * FROM employees").fetchall()
 
@@ -2130,6 +2130,26 @@ def dashboard():
         '''
     elif tab == 'employees':
         add_member_modal_html = ''
+        member_rows = []
+        for employee in employees:
+            used = int(employee['used'] or 0)
+            balance = int(employee['balance'] or 0)
+            if used > 0:
+                status, status_style = 'Active', 'background:#dcfce7;color:#15803d'
+            elif balance > 0:
+                status, status_style = 'Deactive', 'background:#fef3c7;color:#92400e'
+            else:
+                status, status_style = 'Inactive', 'background:#e2e8f0;color:#475569'
+            member_rows.append(
+                f'''<tr>
+                  <td>{esc(employee['name'])}</td>
+                  <td>{esc(employee['designation'])}</td>
+                  <td>{esc(employee['phone'])}</td>
+                  <td>{esc(employee['operator'])}</td>
+                  <td><span style="display:inline-flex;padding:4px 10px;border-radius:999px;font-size:12px;font-weight:700;{status_style}">{status}</span></td>
+                </tr>'''
+            )
+        member_table_body = ''.join(member_rows) or '<tr><td colspan="5" style="text-align:center;color:#94a3b8;">No employees found.</td></tr>'
         if perm('members', 'add'):
             member_settings = load_settings()
             active_operators = member_settings.get('active_operators', DEFAULT_SETTINGS['active_operators'])
@@ -2141,21 +2161,21 @@ def dashboard():
             )
             show_add_member = request.args.get('show_add_member') == '1'
             add_member_modal_html = f'''
-                <div id="addMemberModal" role="dialog" aria-modal="true" aria-labelledby="addMemberTitle" style="display: {'flex' if show_add_member else 'none'}; position: fixed; inset: 0; background: rgba(15, 23, 42, .55); z-index: 2000; justify-content: center; align-items: center; padding: 16px;">
-                  <div style="background: var(--surface); color: var(--text); padding: 24px; border-radius: 14px; width: 100%; max-width: 480px; max-height: 90vh; overflow-y: auto; box-shadow: 0 18px 48px rgba(0, 0, 0, .28);">
+                <div id="addMemberModal" style="display: {'flex' if show_add_member else 'none'}; position: fixed; inset: 0; z-index: 2000; justify-content: center; align-items: center;">
+                  <div class="add-member-dialog" role="dialog" aria-modal="true" aria-labelledby="addMemberTitle">
                     <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 18px;">
                       <h3 id="addMemberTitle" style="margin: 0;">Add Member</h3>
                       <a href="/dashboard?tab=employees" aria-label="Close Add Member form" style="font-size: 24px; color: var(--text-muted); text-decoration: none;">&times;</a>
                     </div>
-                    <form class="add-member-form" action="/add_employee" method="POST" style="display: grid; gap: 12px;">
-                      <label>Name<input name="name" type="text" required></label>
+                    <form class="add-member-form" action="/add_employee" method="POST">
+                      <label class="add-member-form-full">Name<input name="name" type="text" required></label>
                       <label>Phone<input name="phone" type="tel" inputmode="numeric" pattern="01[0-9]{{9}}" maxlength="11" required></label>
                       <label>Designation<input name="designation" type="text" required></label>
                       <label>Operator<select name="operator" required>{operator_options}</select></label>
-                      <label>Opening balance<input name="balance" type="number" min="{esc(member_settings.get('min_balance', 0))}" max="{esc(member_settings.get('max_balance', 100000))}" value="{esc(member_settings.get('default_balance', 0))}"></label>
-                      <div style="display: flex; justify-content: flex-end; gap: 10px; margin-top: 6px;">
-                        <a href="/dashboard?tab=employees" style="padding: 9px 14px; color: var(--text); text-decoration: none;">Cancel</a>
-                        <button type="submit" style="padding: 9px 16px; border: 0; border-radius: 8px; background: var(--accent); color: var(--on-accent); cursor: pointer;">Add Member</button>
+                      <label>Starting Balance<input name="starting_balance" type="number" min="{esc(member_settings.get('min_balance', 0))}" max="{esc(member_settings.get('max_balance', 100000))}" value="{esc(member_settings.get('default_balance', 0))}"></label>
+                      <div class="add-member-form-actions">
+                        <a href="/dashboard?tab=employees">Cancel</a>
+                        <button type="submit">Add Member</button>
                       </div>
                     </form>
                   </div>
@@ -2163,17 +2183,101 @@ def dashboard():
             '''
         content_area = '''
                 <style>
+                  html .d3-page.d3-p-employees #addMemberModal {
+                    box-sizing: border-box;
+                    padding: 12px;
+                    overflow: hidden;
+                    background: rgba(15, 23, 42, .72) !important;
+                    border: 0 !important;
+                    border-radius: 0 !important;
+                    box-shadow: none !important;
+                  }
+                  .add-member-dialog {
+                    box-sizing: border-box;
+                    width: min(100%, 560px);
+                    max-height: 90vh;
+                    overflow-x: hidden;
+                    overflow-y: auto;
+                    padding: 24px;
+                    border: 1px solid var(--d-bord, #d6bd77);
+                    border-radius: 16px;
+                    background: var(--d-surf, #1e293b);
+                    color: var(--d-text, #e5c158);
+                    box-shadow: 0 20px 56px rgba(0, 0, 0, .55);
+                  }
+                  .add-member-dialog h3 {
+                    color: var(--d-text, #e5c158);
+                  }
+                  .add-member-form {
+                    display: grid;
+                    grid-template-columns: repeat(2, minmax(0, 1fr));
+                    gap: 14px;
+                  }
                   .add-member-form label {
                     display: grid;
-                    gap: 5px;
-                    color: var(--text2);
+                    min-width: 0;
+                    gap: 6px;
+                    color: var(--d-text2, #cbd5e1);
                     font-size: 13px;
                     font-weight: 600;
                   }
                   .add-member-form input,
                   .add-member-form select {
+                    display: block;
                     box-sizing: border-box;
                     width: 100%;
+                    height: 42px;
+                    padding: 0 12px;
+                    border: 1px solid var(--d-bord, #d6bd77);
+                    border-radius: 8px;
+                    background: var(--d-surf2, #172033);
+                    color: var(--d-text, #e5c158);
+                    font: inherit;
+                  }
+                  .add-member-form input:focus-visible,
+                  .add-member-form select:focus-visible {
+                    outline: 2px solid #e5c158;
+                    outline-offset: 1px;
+                  }
+                  .add-member-form-full,
+                  .add-member-form-actions {
+                    grid-column: 1 / -1;
+                  }
+                  .add-member-form-actions {
+                    display: flex;
+                    justify-content: flex-end;
+                    gap: 10px;
+                    margin-top: 4px;
+                  }
+                  .add-member-form-actions a,
+                  .d3-page.d3-p-employees .add-member-form-actions button {
+                    display: inline-flex;
+                    align-items: center;
+                    justify-content: center;
+                    min-height: 42px;
+                    box-sizing: border-box;
+                    padding: 0 16px;
+                    border: 1px solid var(--d-bord, #d6bd77);
+                    border-radius: 8px;
+                    text-decoration: none;
+                    font-weight: 700;
+                  }
+                  .d3-page.d3-p-employees .add-member-form-actions button {
+                    background: #e5c158 !important;
+                    color: #1a1206 !important;
+                    cursor: pointer;
+                  }
+                  @media (max-width: 560px) {
+                    .add-member-dialog {
+                      padding: 18px;
+                    }
+                    .add-member-form {
+                      grid-template-columns: minmax(0, 1fr);
+                    }
+                    .add-member-form-full,
+                    .add-member-form-actions {
+                      grid-column: 1;
+                    }
                   }
                   .d3-page.d3-p-employees .d3-hero .d3-toolbar {
                     margin: 0 0 0 auto !important;
@@ -2199,20 +2303,20 @@ def dashboard():
                   <table style="width: 100%; border-collapse: collapse; font-size: 13px;">
                     <thead>
                       <tr style="border-bottom: 2px solid var(--border); padding-bottom: 8px;">
-                        <th style="width: 30%;">Name</th>
-                        <th style="width: 25%;">Designation</th>
-                        <th style="width: 20%;">Phone</th>
-                        <th style="width: 15%;">Operator</th>
-                        <th style="width: 10%;">Status</th>
+                        <th style="width: 30%;">NAME</th>
+                        <th style="width: 25%;">DESIGNATION</th>
+                        <th style="width: 20%;">PHONE</th>
+                        <th style="width: 15%;">OPERATOR</th>
+                        <th style="width: 10%;">STATUS</th>
                       </tr>
                     </thead>
-                    <tbody>
-                      <tr><td colspan="5" style="text-align: center; color: #64748b;">No employees found.</td></tr>
-                    </tbody>
+                    <tbody>__MEMBER_TABLE_BODY__</tbody>
                   </table>
                 </div>
-              </div>'''
+                '''.replace('__MEMBER_TABLE_BODY__', member_table_body)
         content_area += add_member_modal_html
+        if request.args.get('show_add_member') == '1' and perm('members', 'add'):
+            content_area += '<script>document.body.style.overflow = "hidden";</script>'
     elif tab == 'ai_slide':
             slide_data = '''''
                 <div style="background: var(--surface); border-radius: 8px; padding: 16px; margin: 16px 0; border-left: 4px solid var(--accent);">
@@ -3864,7 +3968,7 @@ def add_employee():
     designation = request.form.get('designation', '').strip()
     operator = request.form.get('operator')
     app_settings = load_settings()
-    balance_raw = request.form.get('balance', '').strip()
+    balance_raw = (request.form.get('starting_balance') or request.form.get('balance') or '').strip()
     balance = to_int(balance_raw, to_int(app_settings.get('default_balance', 0)))
     if balance_raw == '':
         balance = to_int(app_settings.get('default_balance', 0))
