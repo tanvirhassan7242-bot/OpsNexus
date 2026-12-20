@@ -663,12 +663,15 @@ D3_JS = "<script>(function(){\nif(window.__d3tilt)return;window.__d3tilt=1;\nvar
 
 def d3_hero(icon, title, desc, badge='', dot=False, toolbar=None):
     """3D hero banner used on top of Members / User Profile / Settings / Reports / Access Control."""
+    # Only show icon box if icon is non-empty
+    icon_html = ('<div class="d3-ico">' + icon + '</div>') if icon else ''
+    # Only show title if title is non-empty
+    title_html = '<div><h2>' + esc(title) + '</h2><p>' + desc + '</p></div>' if title else ''
     b = ('<div class="d3-badge">' + ('<i></i>' if dot else '') + esc(badge) + '</div>') if badge else ''
     toolbar_html = ''
     if toolbar:
         toolbar_html = '<div class="d3-toolbar">' + toolbar + '</div>'
-    return ('<div class="d3-hero"><div class="d3-hero-in"><div class="d3-ico">' + icon + '</div>'
-            '<div><h2>' + esc(title) + '</h2><p>' + desc + '</p></div>' + toolbar_html + b + '</div></div>')
+    return ('<div class="d3-hero"><div class="d3-hero-in">' + icon_html + title_html + toolbar_html + b + '</div></div>')
 
 def build_theme_head(key):
     t = THEMES.get(key, THEMES['default'])
@@ -2229,35 +2232,6 @@ def dashboard():
                 '''
                 serial += 1
 
-        req_bulk_btn = f'''<button type="button" id="bulkDeleteReqBtn" onclick="submitBulkDelete('bulkDeleteReqForm', 'requisition', 'req-checkbox')" class="btn-danger" style="display: none; padding: 7px 14px; font-weight: bold;">🗑️ Delete Selected</button>''' if perm('requisitions', 'delete') else ""
-        master_req_chk = f'<input type="checkbox" id="selectAllReq" onclick="toggleSelectAll(this, \'req-checkbox\', \'bulkDeleteReqBtn\')">' if perm('requisitions', 'delete') else ''
-
-        req_filter_button_html = '''
-        <div style="position: relative; display: inline-block;">
-            <button type="button" id="filterBtn" onclick="toggleFilterCalendar(event)" style="background: #2563EB; color: white; padding: 8px 16px; border-radius: 6px; border: none; font-size: 14px; font-weight: bold; cursor: pointer; display: inline-flex; align-items: center; gap: 6px;">
-                🔍 Filter
-            </button>
-            <div id="filterCalendarBox" class="filter-dropdown-box">
-                <h4 style="margin-top: 0; font-size: 14px; color: #1e293b; border-bottom: 1px solid #e2e8f0; padding-bottom: 6px;">Filter by Date Range</h4>
-                <form method="GET" action="/dashboard" style="display: flex; flex-direction: column; gap: 10px;">
-                    <input type="hidden" name="tab" value="requisitions">
-                    <div>
-                        <label style="font-size: 11px; color: #64748b; display: block;">From Date</label>
-                        <input type="date" name="from_date" value="''' + from_date + '''" style="margin-top: 0; padding: 6px;">
-                    </div>
-                    <div>
-                        <label style="font-size: 11px; color: #64748b; display: block;">To Date</label>
-                        <input type="date" name="to_date" value="''' + to_date + '''" style="margin-top: 0; padding: 6px;">
-                    </div>
-                    <div style="display: flex; justify-content: space-between; margin-top: 5px;">
-                        <button type="submit" style="padding: 6px 12px; font-size: 13px;">Apply Filter</button>
-                        <a href="/dashboard?tab=requisitions" style="font-size: 13px; color: #64748b; text-decoration: none; align-self: center;">Reset</a>
-                    </div>
-                </form>
-            </div>
-        </div>
-        '''
-
         # Popup for "no data" in requisitions filter (was missing in the original)
         req_popup_js = ""
         if show_no_data_popup:
@@ -2424,7 +2398,29 @@ def dashboard():
         content_area = '''
         <div class="d3-toolbar">
             <div style="display: flex; gap: 10px; align-items: center;">
-                ''' + req_filter_button_html + '''
+                <div style="position: relative; display: inline-block;">
+            <button type="button" id="filterBtn" onclick="toggleFilterCalendar(event)" style="background: #2563EB; color: white; padding: 8px 16px; border-radius: 6px; border: none; font-size: 14px; font-weight: bold; cursor: pointer; display: inline-flex; align-items: center; gap: 6px;">
+                🔍 Filter
+            </button>
+            <div id="filterCalendarBox" class="filter-dropdown-box">
+                <h4 style="margin-top: 0; font-size: 14px; color: #1e293b; border-bottom: 1px solid #e2e8f0; padding-bottom: 6px;">Filter by Date Range</h4>
+                <form method="GET" action="/dashboard" style="display: flex; flex-direction: column; gap: 10px;">
+                    <input type="hidden" name="tab" value="requisitions">
+                    <div>
+                        <label style="font-size: 11px; color: #64748b; display: block;">From Date</label>
+                        <input type="date" name="from_date" value="''' + from_date + '''" style="margin-top: 0; padding: 6px;">
+                    </div>
+                    <div>
+                        <label style="font-size: 11px; color: #64748b; display: block;">To Date</label>
+                        <input type="date" name="to_date" value="''' + to_date + '''" style="margin-top: 0; padding: 6px;">
+                    </div>
+                    <div style="display: flex; justify-content: space-between; margin-top: 5px;">
+                        <button type="submit" style="padding: 6px 12px; font-size: 13px;">Apply Filter</button>
+                        <a href="/dashboard?tab=requisitions" style="font-size: 13px; color: #64748b; text-decoration: none; align-self: center;">Reset</a>
+                    </div>
+                </form>
+            </div>
+        </div>
                 ''' + add_req_btn_html + '''
             </div>
         </div>
@@ -2440,7 +2436,10 @@ def dashboard():
                 <table>
                     <thead>
                         <tr>
-                            <th style="width: 30px; text-align: center;">''' + master_req_chk + '''</th>
+                            <th style="width: 30px; text-align: center;"><input type="checkbox" id="selectAllReq" onclick="toggleSelectAll(this, \'req-checkbox\', \'bulkDeleteReqBtn\')>' if perm(
+
+
+        <input type="hidden" name="tab" value="requisitions"></th>
                             <th>ID</th>
                             <th>Employee</th>
                             <th>Request Type</th>
@@ -2851,7 +2850,7 @@ def dashboard():
     # ---- 3D page chrome: hero banner + theme-aware wrapper for Members / User Profile / Settings / Reports / Access ----
     _D3_HERO = {
         'employees': ('', 'All Members List', '', 'Members', None),
-        'requisitions': ('', 'Office Requisition', '', 'Requisition', 'Submit'),
+        'requisitions': ('', '', '', 'Requisition', None),
         'users': ('', 'User Profile', '', 'Accounts', None),
         'reports': ('', 'Reports', '', 'Print ready', 'Refresh'),
         'settings': ('', 'Settings', '', 'System', None),
@@ -2861,10 +2860,17 @@ def dashboard():
         _blocked = ('Access denied' in content_area[:400]) and tab != 'access'
         if tab in _D3_HERO and not _fund_view and not _blocked:
             icon, title, desc, section, toolbar_label = _D3_HERO[tab]
-            toolbar_btn = ''
-            if toolbar_label:
-                toolbar_btn = f'<button type="button" class="btn-small" style="margin-bottom:4px">{toolbar_label}</button>'
-            content_area = d3_hero(icon, title, desc, badge='', dot=False, toolbar=toolbar_btn) + content_area
+            # Build custom toolbar for requisitions tab: Filter + Add New Requisition on the right
+            if tab == 'requisitions':
+                toolbar_html = '<div class="d3-toolbar" style="justify-content: flex-end; padding: 8px 12px;">'
+                toolbar_html += '<button type="button" id="filterBtn" style="background: #2563EB; color: white; padding: 8px 16px; border-radius: 6px; border: none; font-size: 14px;">🔍 Filter</button>'
+                toolbar_html += '<a href="/dashboard?tab=requisitions&show_add_req=1" style="background: #2563EB; color: white; padding: 8px 16px; border-radius: 6px; text-decoration: none; font-size: 14px; margin-left: 8px;">+ Add New Requisition</a>'
+                toolbar_html += '</div>'
+            else:
+                toolbar_html = ''
+                if toolbar_label:
+                    toolbar_html = '<div class="d3-toolbar" style="margin-bottom:4px;">' + f'<button type="button" class="btn-small" style="margin-bottom:4px">{toolbar_label}</button>' + '</div>'
+            content_area = d3_hero(icon, title, desc, badge='', dot=False, toolbar=toolbar_html) + content_area
         content_area = '<div class="d3-page d3-p-' + tab + '">' + content_area + '</div>'
 
     # ---- Sidebar: Users (opens two animated items) and Settings (+ Fund Management) ----
