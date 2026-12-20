@@ -514,7 +514,7 @@ THEMES = {
     'sand':     _t('Desert Sand',     'Warm beige with copper accent',  False, '#faf6ef', '#fffdf9', '#fbf7f0', '#eadfcb', '#d9c8a8', '#2b2418', '#5a4d38', '#8a7b62', '#b45309', '#92400e', '#fdebc8', '#78350f'),
     'slate':    _t('Cool Slate',      'Minimal grey, executive look',   False, '#eef1f5', '#ffffff', '#f4f6f9', '#d9dee6', '#bcc4d1', '#111827', '#374151', '#6b7280', '#334155', '#1e293b', '#e2e8f0', '#0f172a'),
     'orchid':   _t('Orchid Pink',     'Vibrant fuchsia on light',       False, '#fdf4ff', '#ffffff', '#fef7ff', '#f3d9fa', '#e9b8f5', '#2a1033', '#5b3a66', '#8b6a96', '#c026d3', '#a21caf', '#fae8ff', '#701a75'),
-    'obsidian': _t('Obsidian Black',  'Pure black with cyan accent',    True,  '#050505', '#0d0d0f', '#151518', '#26262b', '#3a3a41', '#f5f5f7', '#d1d1d6', '#8e8e96', '#06b6d4', '#0891b2', '#0c2f38', '#000000', onaccent='#04181c'),
+    'obsidian': _t('Obsidian',       'Dark obsidian + champagne gold', True,  '#0f172a', '#1e293b', '#1e293b', '#F59E0B', '#F59E0B', '#E5C158', '#E5C158', '#94a3b8', '#64748b', '#1e293b', '#E5C158'),
     'deepsea':  _t('Deep Sea',        'Dark ocean teal',                True,  '#07181c', '#0c2329', '#112e35', '#1c4650', '#28606c', '#e3f5f7', '#bcdfe3', '#7fa9b0', '#14b8a6', '#0d9488', '#0f3d3b', '#04100f', onaccent='#031a17'),
     'crimson':  _t('Crimson Night',   'Dark mode with red highlights',  True,  '#150a0c', '#1f1013', '#29161a', '#43232a', '#5c3039', '#fbeaec', '#e6c3c8', '#b08a90', '#ef4444', '#dc2626', '#3d1519', '#0d0507'),
     'espresso': _t('Espresso Copper', 'Dark coffee with copper tone',   True,  '#140f0b', '#1e1712', '#281f18', '#3d3025', '#54432f', '#f6efe7', '#dccdb9', '#a8967f', '#d6a05a', '#c28a40', '#3a2b17', '#0c0805', onaccent='#1a1006'),
@@ -2794,26 +2794,44 @@ def dashboard():
         if not perm('reports', 'view'):
             content_area = '<div class="panel"><h3>Access denied</h3></div>'
         else:
+            month = (request.args.get('month') or '').strip()
+            import datetime
+            if not month:
+                month = datetime.date.today().strftime('%Y-%m')
+            try:
+                month_label = datetime.datetime.strptime(month, '%Y-%m').strftime('%B %Y')
+            except ValueError:
+                month = datetime.date.today().strftime('%Y-%m')
+                month_label = datetime.date.today().strftime('%B %Y')
+            from urllib.parse import quote
+            meta_list = [m for m in REPORT_META if m[0] != 'fund_report' or perm('fund', 'view')]
             cards = ''.join(
-                f'''<a class="report-folder d3-tilt" href="/report/{k}" style="animation-delay:{i*0.08}s">
+                f'''<a class="report-folder d3-tilt" href="/report/{k}?month={quote(month)}" style="animation-delay:{i*0.08}s">
                     <div class="rf-icon">📁</div>
                     <div class="rf-num">{i}</div>
                     <div class="rf-emoji">{ic}</div>
                     <div class="rf-title">{esc(title)}</div>
                     <div class="rf-desc">{esc(desc)}</div>
-                </a>''' for i, (k, ic, title, desc) in enumerate([m for m in REPORT_META if m[0] != 'fund_report' or perm('fund', 'view')], 1))
+                </a>''' for i, (k, ic, title, desc) in enumerate(meta_list, 1))
             content_area = """<style>
+            .report-header{background:var(--t-surface);border:1px solid var(--t-border);border-radius:14px;padding:22px;margin-bottom:22px;box-shadow:0 1px 3px rgba(0,0,0,.2);color:var(--t-text)}
+            .report-header h2{margin:0 0 10px;color:var(--t-accent);font-size:22px}
+            .report-filter{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-top:12px}
+            .report-filter label{font-size:13px;color:var(--t-text2);margin-right:6px}
+            .report-filter select,.report-filter input[type=month]{padding:8px 10px;border:1px solid var(--t-inborder);border-radius:7px;background:var(--t-surface2);color:var(--t-text);font-size:13px}
             .report-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:18px;margin-top:18px}
-            .report-folder{position:relative;display:block;background:#fff;border:1px solid #e2e8f0;border-radius:14px;padding:22px 20px;text-decoration:none;color:#1e293b;box-shadow:0 1px 3px rgba(0,0,0,.05);transition:transform .3s ease,box-shadow .3s ease,border-color .3s ease;animation:rfIn .6s ease both}
-            .report-folder:hover{transform:translateY(-5px);box-shadow:0 12px 24px rgba(37,99,235,.15);border-color:#2563EB}
+            .report-folder{position:relative;display:block;background:linear-gradient(165deg,var(--d-surf),var(--d-surf2));border:1px solid var(--t-border);border-radius:16px;padding:24px 20px;text-decoration:none;color:var(--t-text);box-shadow:inset 0 1px 0 var(--d-hi),0 5px 0 var(--d-edge),0 26px 34px -20px var(--d-sh);transition:transform .3s ease,box-shadow .3s ease,border-color .3s ease;animation:rfIn .6s ease both}
+            .report-folder:hover{transform:translateY(-5px);box-shadow:inset 0 1px 0 var(--d-hi),0 8px 0 var(--d-edge),0 34px 40px -20px var(--d-sh),0 0 0 2px var(--d-glow);border-color:var(--t-accent)}
             .rf-icon{font-size:46px;line-height:1}
-            .rf-num{position:absolute;top:14px;right:16px;background:#2563EB;color:#fff;width:26px;height:26px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:700}
+            .rf-num{position:absolute;top:14px;right:16px;background:var(--t-accent);color:var(--t-onaccent);width:26px;height:26px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:700}
             .rf-emoji{font-size:22px;margin-top:10px}
             .rf-title{font-weight:700;font-size:16px;margin-top:6px}
-            .rf-desc{color:#64748b;font-size:13px;margin-top:6px;line-height:1.45}
+            .rf-desc{color:var(--t-text2);font-size:13px;margin-top:6px;line-height:1.45}
             @keyframes rfIn{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:none}}
             </style>
-            <div class="report-grid">""" + cards + "</div>"
+            <div class="report-header"><h2>Reports <span style="font-weight:400;font-size:14px;color:var(--t-text2)">» Select a report below</span></h2>
+            <div class="report-filter"><label>Period:</label><select id="monthSel"><option value="%s">%s</option></select><a class="btn-primary" style="text-decoration:none;color:var(--t-onaccent)">View %s Report</a></div></div>
+            <div class="report-grid">""" + cards + "</div><script>document.getElementById('monthSel').addEventListener('change',function(){location.href='/dashboard?tab=reports&month='+this.value});</script>" % (month, month_label, month_label)
 
     elif tab == 'settings' and not (perm('settings', 'view') or perm('fund', 'view')):
         content_area = '<div class="panel"><h3>Access denied</h3><p>You do not have permission to open Settings.</p></div>'
@@ -2821,7 +2839,13 @@ def dashboard():
         content_area = build_fund_page()
     elif tab == 'settings':
         settings=load_settings()
-        sections=[('general','1. General / Company',[('company_name','Company name','text'),('currency_symbol','Currency symbol','text'),('date_format','Date format','text'),('rows_per_page','Default rows per page','number')]),('operator','2. Operator ও Recharge',[('active_operators','Active operators (comma separated)','text'),('operator_prefixes','Operator phone prefixes JSON','json'),('default_balance','New member default balance','number'),('min_balance','Minimum balance','number'),('max_balance','Maximum balance','number'),('low_balance_limit','Low balance alert limit','number')]),('member','3. Member Settings',[('designations','Designation list','text'),('allow_duplicate_phone','Allow duplicate phone number','bool'),('default_member_status','Default member status','text')]),('requisition','4. Requisition Settings',[('requisition_types','Requisition types','text'),('reject_remark_required','Reject remark compulsory','bool'),('max_requisition_amount','Maximum amount limit','number'),('approval_roles','Approval roles (comma separated)','text')]),('roles','5. Role ও Permission',[(x,x.replace('_',' ').title(),'bool') for x in ['admin_can_add','admin_can_delete','admin_can_bulk_delete','admin_can_approve','hr_can_add','hr_can_delete','hr_can_bulk_delete','hr_can_approve','member_can_view_balance','member_can_view_logs']]),('security','6. Security',[('admin_password','New admin password (blank = unchanged)','password'),('otp_expiry','OTP expiry minutes','number'),('session_timeout','Session timeout minutes','number'),('wrong_login_limit','Wrong login attempt limit','number'),('otp_login_enabled','OTP login on/off','bool')]),('notifications','7. Notifications',[('notifications_enabled','All notifications','bool'),('requisition_notifications','Requisition alerts','bool'),('low_balance_notifications','Low balance alerts','bool')]),('activity','8. Activity Log',[('log_retention_days','Log retention days','number')]),('backup','9. Data ও Backup',[('backup_note','Backup note','text')]),('print','10. Print Settings',[('print_header','Print header text','text'),('print_footer','Print footer text','text'),('show_prepared_by','Prepared by signature','bool'),('show_approved_by','Approved by signature','bool')]),('theme','11. Theme / Display',[('theme_mode','Light / Dark / System','text')])]
+        sections=[
+            ('general','1. General / Company',[('company_name','Company name','text'),('currency_symbol','Currency symbol','text'),('date_format','Date format','text'),('rows_per_page','Default rows per page','number')]),
+            ('operator','2. Operator & Recharge',[('active_operators','Active operators','json'),('default_balance','Default balance','number'),('min_balance','Minimum balance','number'),('max_balance','Maximum balance','number'),('low_balance_limit','Low balance alert','number')]),
+            ('security','3. Security & Access',[('reject_remark_required','Require remark on rejection','bool'),('admin_can_add','Admin can add members','bool'),('admin_can_delete','Admin can delete members','bool'),('admin_can_approve','Admin can approve users','bool'),('hr_can_add','HR can add members','bool'),('hr_can_delete','HR can delete members','bool'),('hr_can_approve','HR can approve users','bool')]),
+            ('theme','4. Page & Theme Setup',[('theme','Apply theme','select','default','obsidian','ocean','emerald','violet','sunset','rose','midnight','charcoal','forest','aurora','indigo','teal','sand','slate','opsnexus','opsdark','sky')]),
+            ('activity','5. Activity Logs',[('clear-logs','Clear activity logs','post')])
+        ]
         key=request.args.get('section','general'); section=next((x for x in sections if x[0]==key),sections[0])
         fields=''
         for k,label,kind in section[2]:
@@ -2833,18 +2857,7 @@ def dashboard():
         extra=''
         if key=='backup': extra='<a href="/settings/backup">Download database backup</a> | <a href="/settings/export">Export settings JSON</a>'
         if key=='activity': extra='<a href="/settings/export-logs">Export activity logs</a>' + (' | <a href="/settings/clear-logs" onclick="return confirm(\'Clear logs?\')">Clear activity logs</a>' if is_hr() else '')
-        content_area=f'''<style>
-        .settings-form{{background:#fff;border:1px solid #e2e8f0;border-radius:10px;padding:26px;max-width:900px;box-shadow:0 1px 3px rgba(0,0,0,.04)}}
-        .settings-form h3{{margin:0 0 22px;color:#1e293b;font-size:20px}}
-        .setting-field{{margin-bottom:18px}}
-        .setting-field>label{{display:block;font-size:13px;font-weight:600;margin-bottom:7px;color:#334155}}
-        .setting-field input:not([type=checkbox]),.setting-field textarea{{width:100%;padding:11px 12px;border:1px solid #cbd5e1;border-radius:7px;background:#fff}}
-        @media(max-width:800px){{.settings-form{{padding:18px}}}}
-        </style>
-        <div class="settings-form">
-            <h3>{esc(section[1])}</h3>
-            <form method="POST" action="/save_settings?section={section[0]}">{fields}<button type="submit">Save Changes</button></form>
-        </div>'''
+        content_area='<style>.settings-form{background:var(--t-surface);border:1px solid var(--t-border);border-radius:10px;padding:26px;max-width:900px;box-shadow:0 1px 3px rgba(0,0,0,.2);color:var(--t-text)}.settings-form h3{margin:0 0 22px;color:var(--t-accent);font-size:20px}.setting-field{margin-bottom:18px}.setting-field>label{display:block;font-size:13px;font-weight:600;margin-bottom:7px;color:var(--t-text2)}.setting-field input:not([type=checkbox]),.setting-field textarea{width:100%;padding:11px 12px;border:1px solid var(--t-inborder);border-radius:7px;background:var(--t-surface2);color:var(--t-text)}.setting-field input[type=checkbox]{accent-color:var(--t-accent)}@media(max-width:800px){.settings-form{padding:18px}}</style><div class="settings-form"><h3>%s</h3><form method="POST" action="/save_settings?section=%s">%s<button type="submit">Save Changes</button></form></div>' % (esc(section[1]), section[0], fields)
 
     # ---- 3D page chrome: hero banner + theme-aware wrapper for Members / User Profile / Settings / Reports / Access ----
     _D3_HERO = {
@@ -2893,7 +2906,7 @@ def dashboard():
         if _sopen:
             _sitems = []
             if _can_settings:
-                _sitems += [('general', 'General / Company'), ('operator', 'Operator & Recharge'), ('member', 'Member Settings'), ('requisition', 'Requisition Settings'), ('roles', 'Role & Permission'), ('security', 'Security'), ('notifications', 'Notifications'), ('activity', 'Activity Log'), ('backup', 'Data & Backup'), ('print', 'Print Settings'), ('theme', 'Theme / Display')]
+                _sitems += [('general', 'General / Company'), ('operator', 'Operator & Recharge'), ('security', 'Security & Access'), ('theme', 'Page & Theme Setup'), ('activity', 'Activity Logs')]
             if _can_fund_view:
                 _sitems.append(('fund', '💼 Fund Management'))
             _cur_sec = request.args.get('section', 'general' if _can_settings else 'fund')
@@ -3714,7 +3727,7 @@ def delete_user(user_id):
 def save_app_settings():
  if not session.get('logged_in') or not perm('settings', 'edit'): return _deny()
  d=load_settings(); sec=request.args.get('section','general')
- groups={'general':['company_name','currency_symbol','date_format','rows_per_page'],'operator':['active_operators','operator_prefixes','default_balance','min_balance','max_balance','low_balance_limit'],'member':['designations','allow_duplicate_phone','default_member_status'],'requisition':['requisition_types','reject_remark_required','max_requisition_amount','approval_roles'],'roles':['admin_can_add','admin_can_delete','admin_can_bulk_delete','admin_can_approve','hr_can_add','hr_can_delete','hr_can_bulk_delete','hr_can_approve','member_can_view_balance','member_can_view_logs'],'security':['admin_password','otp_expiry','session_timeout','wrong_login_limit','otp_login_enabled'],'notifications':['notifications_enabled','requisition_notifications','low_balance_notifications'],'activity':['log_retention_days'],'backup':['backup_note'],'print':['print_header','print_footer','show_prepared_by','show_approved_by'],'theme':['theme_mode']}
+ groups={'general':['company_name','currency_symbol','date_format','rows_per_page'],'operator':['active_operators','default_balance','min_balance','max_balance','low_balance_limit'],'security':['reject_remark_required','admin_can_add','admin_can_delete','admin_can_approve','hr_can_add','hr_can_delete','hr_can_approve'],'theme':['theme']}
  bools={'allow_duplicate_phone','reject_remark_required','admin_can_add','admin_can_delete','admin_can_bulk_delete','admin_can_approve','hr_can_add','hr_can_delete','hr_can_bulk_delete','hr_can_approve','member_can_view_balance','member_can_view_logs','otp_login_enabled','notifications_enabled','requisition_notifications','low_balance_notifications','show_prepared_by','show_approved_by'}
  for k in groups.get(sec,[]):
   if k in bools:d[k]=request.form.get(k)=='true'
@@ -4262,34 +4275,34 @@ REPORT_PAGE = """
 <style>
   @page { size: A4; margin: 14mm 12mm; }
   * { box-sizing: border-box; }
-  body { font-family: 'Segoe UI', Tahoma, Arial, sans-serif; background:#f1f5f9; margin:0; padding:20px; color:#1e293b; }
+  body { font-family: 'Segoe UI', Tahoma, Arial, sans-serif; background:var(--t-bg); margin:0; padding:20px; color:var(--t-text); }
   .toolbar { max-width:900px; margin:0 auto 14px; display:flex; flex-wrap:wrap; gap:10px; align-items:center; }
   .toolbar form { display:flex; gap:8px; align-items:center; margin:0; }
-  .toolbar input[type=month]{ padding:8px 10px; border:1px solid #cbd5e1; border-radius:6px; }
-  .btn { background:#2563EB; color:#fff; border:none; padding:9px 18px; border-radius:6px; font-size:14px; cursor:pointer; text-decoration:none; display:inline-block; }
-  .btn.gray { background:#64748b; }
-  .btn.green { background:#059669; }
-  .sheet { max-width:900px; margin:auto; background:#fff; padding:32px 36px; border:1px solid #cbd5e1; border-radius:6px; }
-  .head { display:flex; justify-content:space-between; align-items:flex-start; border-bottom:3px solid #2563EB; padding-bottom:14px; margin-bottom:16px; }
-  .company { font-size:26px; font-weight:800; letter-spacing:1px; }
-  .sub { font-size:12px; color:#64748b; text-align:right; line-height:1.6; }
-  .rtitle { text-align:center; font-size:18px; font-weight:700; text-transform:uppercase; letter-spacing:1px; margin:6px 0 4px; }
-  .rmonth { text-align:center; color:#475569; font-size:14px; margin-bottom:18px; }
+  .toolbar input[type=month]{ padding:8px 10px; border:1px solid var(--t-inborder); border-radius:6px; background:var(--t-surface2); color:var(--t-text); }
+  .btn { background:var(--t-accent); color:var(--t-onaccent); border:none; padding:9px 18px; border-radius:6px; font-size:14px; cursor:pointer; text-decoration:none; display:inline-block; }
+  .btn.gray { background:var(--t-border); color:var(--t-text); }
+  .btn.green { background:#059669; color:#fff; }
+  .sheet { max-width:900px; margin:auto; background:var(--t-surface); padding:32px 36px; border:1px solid var(--t-border); border-radius:6px; box-shadow:0 1px 3px rgba(0,0,0,.2); }
+  .head { display:flex; justify-content:space-between; align-items:flex-start; border-bottom:3px solid var(--t-accent); padding-bottom:14px; margin-bottom:16px; }
+  .company { font-size:26px; font-weight:800; letter-spacing:1px; color:var(--t-accent); }
+  .sub { font-size:12px; color:var(--t-text2); text-align:right; line-height:1.6; }
+  .rtitle { text-align:center; font-size:18px; font-weight:700; text-transform:uppercase; letter-spacing:1px; margin:6px 0 4px; color:var(--t-text); }
+  .rmonth { text-align:center; color:var(--t-text2); font-size:14px; margin-bottom:18px; }
   .cards { display:flex; flex-wrap:wrap; gap:10px; margin-bottom:18px; }
-  .card { flex:1 1 140px; border:1px solid #cbd5e1; border-left:4px solid #2563EB; border-radius:6px; padding:10px 12px; background:#f8fafc; }
-  .card .v { font-size:20px; font-weight:800; }
-  .card .l { font-size:11px; color:#64748b; text-transform:uppercase; letter-spacing:.5px; }
-  h3 { font-size:14px; margin:20px 0 8px; padding-bottom:4px; border-bottom:1px solid #cbd5e1; color:#1e293b; }
+  .card { flex:1 1 140px; border:1px solid var(--t-border); border-left:4px solid var(--t-accent); border-radius:6px; padding:10px 12px; background:var(--t-surface2); }
+  .card .v { font-size:20px; font-weight:800; color:var(--t-accent); }
+  .card .l { font-size:11px; color:var(--t-text2); text-transform:uppercase; letter-spacing:.5px; }
+  h3 { font-size:14px; margin:20px 0 8px; padding-bottom:4px; border-bottom:1px solid var(--t-border); color:var(--t-accent); }
   table { width:100%; border-collapse:collapse; font-size:12.5px; margin-bottom:6px; }
-  th, td { border:1px solid #cbd5e1; padding:6px 8px; text-align:left; vertical-align:top; }
-  th { background:#f1f5f9; }
+  th, td { border:1px solid var(--t-border); padding:6px 8px; text-align:left; vertical-align:top; color:var(--t-text); }
+  th { background:var(--t-surface2); color:var(--t-text2); }
   tr { page-break-inside:avoid; }
   thead { display:table-header-group; }
-  .empty { color:#64748b; font-style:italic; padding:8px 0; }
-  .note { font-size:11.5px; color:#64748b; margin:6px 0; }
+  .empty { color:var(--t-text2); font-style:italic; padding:8px 0; }
+  .note { font-size:11.5px; color:var(--t-text2); margin:6px 0; }
   .sign { display:flex; justify-content:space-between; margin-top:70px; }
-  .sign div { text-align:center; width:200px; border-top:1px solid #333; padding-top:5px; font-size:13px; font-weight:600; }
-  .foot { display:flex; justify-content:space-between; margin-top:28px; padding-top:10px; border-top:1px solid #cbd5e1; font-size:11.5px; color:#64748b; }
+  .sign div { text-align:center; width:200px; border-top:1px solid #333; padding-top:5px; font-size:13px; font-weight:600; color:var(--t-text); }
+  .foot { display:flex; justify-content:space-between; margin-top:28px; padding-top:10px; border-top:1px solid var(--t-border); font-size:11.5px; color:var(--t-text2); }
 
   @page { size: A4; margin: 0; }
   .pad-bg { display: none; }
@@ -4301,7 +4314,7 @@ REPORT_PAGE = """
   @media print {
     body { background:#fff; padding:0; }
     .toolbar { display:none; }
-    .sheet { border:none; padding:0; max-width:none; border-radius:0; }
+    .sheet { border:none; padding:0; max-width:none; border-radius:0; box-shadow:none; }
 
     * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
     html { margin: 0 !important; padding: 0 !important; background: #fff !important; } body { margin: 0 !important; padding: 0 !important; background: transparent !important; } .sheet, .print-container { background: transparent !important; }
