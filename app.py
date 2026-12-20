@@ -2359,6 +2359,11 @@ def dashboard():
         """
 
         add_req_btn_html = '''<a href="/dashboard?tab=requisitions&show_add_req=1" style="background: #2563EB; color: white; padding: 8px 16px; border-radius: 6px; text-decoration: none; font-size: 14px; font-weight: bold; display: inline-flex; align-items: center; gap: 6px;">+ Add New Requisition</a>'''
+        req_bulk_btn = ''
+        req_select_all_header = '<th style="width: 30px; text-align: center;"></th>'
+        if perm('requisitions', 'delete'):
+            req_bulk_btn = '<button type="button" id="bulkDeleteReqBtn" onclick="submitBulkDelete(\'bulkDeleteReqForm\', \'requisition\', \'req-checkbox\')" style="display: none; background: #dc2626; color: white; padding: 8px 16px; border: none; border-radius: 6px; font-weight: bold; cursor: pointer;">Delete Selected</button>'
+            req_select_all_header = '<th style="width: 30px; text-align: center;"><input type="checkbox" id="selectAllReq" onclick="toggleSelectAll(this, \'req-checkbox\', \'bulkDeleteReqBtn\')"></th>'
 
         # Office Requisition: "Total Cost Balance" + "Total Balance" (= money available in the fund). HR only.
         _hr_cards_r = ''
@@ -2433,13 +2438,11 @@ def dashboard():
                 <div>''' + req_bulk_btn + '''</div>
             </div>
             <form id="bulkDeleteReqForm" action="/bulk_delete_requisitions" method="POST">
+                <input type="hidden" name="tab" value="requisitions">
                 <table>
                     <thead>
                         <tr>
-                            <th style="width: 30px; text-align: center;"><input type="checkbox" id="selectAllReq" onclick="toggleSelectAll(this, \'req-checkbox\', \'bulkDeleteReqBtn\')>' if perm(
-
-
-        <input type="hidden" name="tab" value="requisitions"></th>
+                            ''' + req_select_all_header + '''
                             <th>ID</th>
                             <th>Employee</th>
                             <th>Request Type</th>
