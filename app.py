@@ -1027,18 +1027,22 @@ BASE_TEMPLATE = '''
 
         function confirmDelete(id, name) {
             Swal.fire({
-                title: 'Are you sure?',
-                text: "You will not be able to recover this data afterwards!",
+                title: 'Delete this member?',
+                text: "This member will be moved to the recycle bin.",
                 icon: 'warning',
                 iconColor: '#f97316',
                 showCancelButton: true,
-                confirmButtonColor: '#2563EB',
+                confirmButtonColor: '#dc2626',
                 cancelButtonColor: '#64748b',
-                confirmButtonText: 'Yes, delete!',
+                confirmButtonText: 'Move to recycle bin',
                 cancelButtonText: 'Cancel'
             }).then((result) => {
                 if (result.isConfirmed) {
-                    window.location.href = '/delete_member/' + id;
+                    const form = document.createElement('form');
+                    form.method = 'POST';
+                    form.action = '/delete_member/' + encodeURIComponent(id);
+                    document.body.appendChild(form);
+                    form.submit();
                 }
             });
         }
@@ -2173,6 +2177,26 @@ def dashboard():
         '''
     elif tab == 'employees':
         add_member_modal_html = ''
+        member_settings = load_settings()
+        active_operators = member_settings.get('active_operators', DEFAULT_SETTINGS['active_operators'])
+        if isinstance(active_operators, str):
+            active_operators = [x.strip() for x in active_operators.split(',') if x.strip()]
+        operator_options = ''.join(
+            f'<option value="{esc(operator)}">{esc(operator)}</option>'
+            for operator in active_operators
+        )
+        edit_operator_values = list(active_operators)
+        for employee in employees:
+            existing_operator = employee['operator']
+            if existing_operator and existing_operator not in edit_operator_values:
+                edit_operator_values.append(existing_operator)
+        edit_operator_options = ''.join(
+            f'<option value="{esc(operator)}">{esc(operator)}</option>'
+            for operator in edit_operator_values
+        )
+        can_edit_member = perm('members', 'edit')
+        can_delete_member = perm('members', 'delete')
+        can_print_member = perm('members', 'view')
         member_rows = []
         for serial, employee in enumerate(employees, 1):
             used = int(employee['used'] or 0)
@@ -2191,18 +2215,15 @@ def dashboard():
                   <td>{esc(employee['phone'])}</td>
                   <td>{esc(employee['operator'])}</td>
                   <td><span style="display:inline-flex;padding:4px 10px;border-radius:999px;font-size:12px;font-weight:700;{status_style}">{status}</span></td>
+                  <td class="member-actions-cell">
+                    <button class="member-action-trigger" type="button" aria-label="Actions for {esc(employee['name'])}" aria-haspopup="menu" aria-expanded="false"
+                      data-member-id="{employee['id']}" data-member-name="{esc(employee['name'])}" data-member-phone="{esc(employee['phone'])}"
+                      data-member-designation="{esc(employee['designation'])}" data-member-operator="{esc(employee['operator'])}" data-member-balance="{balance}">⋮</button>
+                  </td>
                 </tr>'''
             )
-        member_table_body = ''.join(member_rows) or '<tr><td colspan="6" style="text-align:center;color:#94a3b8;">No employees found.</td></tr>'
+        member_table_body = ''.join(member_rows) or '<tr><td colspan="7" style="text-align:center;color:#94a3b8;">No employees found.</td></tr>'
         if perm('members', 'add'):
-            member_settings = load_settings()
-            active_operators = member_settings.get('active_operators', DEFAULT_SETTINGS['active_operators'])
-            if isinstance(active_operators, str):
-                active_operators = [x.strip() for x in active_operators.split(',') if x.strip()]
-            operator_options = ''.join(
-                f'<option value="{esc(operator)}">{esc(operator)}</option>'
-                for operator in active_operators
-            )
             show_add_member = request.args.get('show_add_member') == '1'
             add_member_modal_html = f'''
                 <div id="addMemberModal" style="display: {'flex' if show_add_member else 'none'}; position: fixed; inset: 0; z-index: 2000; justify-content: center; align-items: center;">
@@ -2342,23 +2363,281 @@ def dashboard():
                     font-weight: 700;
                     text-decoration: none;
                   }
+                  .member-actions-cell { text-align: center; }
+                  .member-action-trigger {
+                    width: 36px;
+                    height: 36px;
+                    border: 1px solid #D6BD77 !important;
+                    border-radius: 9px;
+                    background: #111827 !important;
+                    color: #F3D98B !important;
+                    font-size: 22px;
+                    line-height: 1;
+                    cursor: pointer;
+                    box-shadow: none !important;
+                  }
+                  .member-action-trigger:hover,
+                  .member-action-trigger:focus-visible {
+                    outline: 2px solid #E5C158;
+                    outline-offset: 2px;
+                  }
+                  .member-action-portal {
+                    position: fixed;
+                    z-index: 6000;
+                    min-width: 168px;
+                    padding: 6px;
+                    border: 1px solid #E5C158;
+                    border-radius: 10px;
+                    background: #111827;
+                    box-shadow: 0 16px 38px rgba(0, 0, 0, .45);
+                  }
+                  .member-action-portal[hidden] { display: none !important; }
+                  .member-action-portal button {
+                    display: block;
+                    width: 100%;
+                    padding: 9px 11px;
+                    border: 0;
+                    border-radius: 6px;
+                    background: transparent;
+                    color: #F3D98B;
+                    font: inherit;
+                    text-align: left;
+                    cursor: pointer;
+                  }
+                  .member-action-portal button:hover:not(:disabled) { background: rgba(229, 193, 88, .16); }
+                  .member-action-portal button[data-member-action="delete"] { color: #FCA5A5; }
+                  .member-action-portal button:disabled { opacity: .48; cursor: not-allowed; }
+                  .member-edit-overlay {
+                    position: fixed;
+                    inset: 0;
+                    z-index: 5000;
+                    display: none;
+                    align-items: center;
+                    justify-content: center;
+                    box-sizing: border-box;
+                    padding: 16px;
+                    background: rgba(5, 10, 20, .76);
+                  }
+                  .member-edit-overlay.open { display: flex; }
+                  .member-edit-dialog {
+                    box-sizing: border-box;
+                    width: min(100%, 560px);
+                    max-height: 90vh;
+                    overflow-y: auto;
+                    padding: 24px;
+                    border: 1px solid #E5C158;
+                    border-radius: 16px;
+                    background: #111827;
+                    color: #F3D98B;
+                    box-shadow: 0 22px 60px rgba(0, 0, 0, .55);
+                  }
+                  .member-edit-dialog .user-modal-close {
+                    border: 0;
+                    background: transparent;
+                    color: #F3D98B;
+                    font-size: 26px;
+                    cursor: pointer;
+                  }
+                  .member-edit-form {
+                    display: grid;
+                    grid-template-columns: repeat(2, minmax(0, 1fr));
+                    gap: 14px;
+                  }
+                  .member-edit-form label {
+                    display: grid;
+                    min-width: 0;
+                    gap: 6px;
+                    color: #E5C158;
+                    font-size: 13px;
+                    font-weight: 600;
+                  }
+                  .member-edit-form input,
+                  .member-edit-form select {
+                    box-sizing: border-box;
+                    width: 100%;
+                    height: 42px;
+                    padding: 0 12px;
+                    border: 1px solid #8B753A;
+                    border-radius: 8px;
+                    background: #1F2937;
+                    color: #F3D98B;
+                    font: inherit;
+                  }
+                  .member-edit-form .member-edit-full,
+                  .member-edit-form .member-edit-actions { grid-column: 1 / -1; }
+                  .member-edit-actions {
+                    display: flex;
+                    justify-content: flex-end;
+                    gap: 10px;
+                    margin-top: 4px;
+                  }
+                  .member-edit-actions button {
+                    min-height: 40px;
+                    padding: 0 14px;
+                    border: 1px solid #E5C158;
+                    border-radius: 8px;
+                    background: linear-gradient(180deg, #F3D98B, #E5C158);
+                    color: #1A1206;
+                    font-weight: 700;
+                    cursor: pointer;
+                  }
+                  .member-edit-actions button[type="button"] {
+                    background: transparent;
+                    color: #F3D98B;
+                  }
+                  @media (max-width: 560px) {
+                    .member-edit-dialog { padding: 18px; }
+                    .member-edit-form { grid-template-columns: minmax(0, 1fr); }
+                    .member-edit-form .member-edit-full,
+                    .member-edit-form .member-edit-actions { grid-column: 1; }
+                  }
                 </style>
                 <div style="overflow-x: auto; border: 1px solid var(--border); border-radius: 8px; padding: 16px;">
                   <table style="width: 100%; border-collapse: collapse; font-size: 13px;">
                     <thead>
                       <tr style="border-bottom: 2px solid var(--border); padding-bottom: 8px;">
-                        <th style="width: 7%;">#</th>
-                        <th style="width: 25%;">NAME</th>
-                        <th style="width: 23%;">DESIGNATION</th>
-                        <th style="width: 19%;">PHONE</th>
-                        <th style="width: 16%;">OPERATOR</th>
+                        <th style="width: 6%;">#</th>
+                        <th style="width: 23%;">NAME</th>
+                        <th style="width: 20%;">DESIGNATION</th>
+                        <th style="width: 17%;">PHONE</th>
+                        <th style="width: 14%;">OPERATOR</th>
                         <th style="width: 10%;">STATUS</th>
+                        <th style="width: 10%;">ACTIONS</th>
                       </tr>
                     </thead>
                     <tbody>__MEMBER_TABLE_BODY__</tbody>
                   </table>
                 </div>
                 '''.replace('__MEMBER_TABLE_BODY__', member_table_body)
+        member_edit_modal_html = ''
+        if can_edit_member:
+            member_edit_modal_html = f'''
+                <div id="editMemberModal" class="member-edit-overlay" role="dialog" aria-modal="true" aria-hidden="true" aria-labelledby="editMemberTitle">
+                  <div class="member-edit-dialog">
+                    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:18px;">
+                      <h3 id="editMemberTitle" style="margin:0;color:#F3D98B;">Edit Member</h3>
+                      <button type="button" class="user-modal-close" aria-label="Close Edit Member form" onclick="closeMemberEditor()">×</button>
+                    </div>
+                    <form class="member-edit-form" method="POST" action="/edit_member">
+                      <input type="hidden" name="emp_id" id="editMemberId">
+                      <label class="member-edit-full">Name<input id="editMemberName" name="name" type="text" required></label>
+                      <label>Phone<input id="editMemberPhone" name="phone" type="tel" inputmode="numeric" pattern="01[0-9]{{9}}" maxlength="11" required></label>
+                      <label>Designation<input id="editMemberDesignation" name="designation" type="text" required></label>
+                      <label>Operator<select id="editMemberOperator" name="operator" required>{edit_operator_options}</select></label>
+                      <label>Balance<input id="editMemberBalance" name="balance" type="number" required></label>
+                      <div class="member-edit-actions">
+                        <button type="button" onclick="closeMemberEditor()">Cancel</button>
+                        <button type="submit">Save Changes</button>
+                      </div>
+                    </form>
+                  </div>
+                </div>
+            '''
+        member_action_menu_html = f'''
+                <div id="memberActionMenu" class="member-action-portal" role="menu" aria-label="Member actions" hidden>
+                  <button type="button" role="menuitem" data-member-action="edit"{'' if can_edit_member else ' disabled'}>Edit</button>
+                  <button type="button" role="menuitem" data-member-action="print"{'' if can_print_member else ' disabled'}>Print</button>
+                  <button type="button" role="menuitem" data-member-action="delete"{'' if can_delete_member else ' disabled'}>Delete</button>
+                </div>
+        '''
+        member_action_script = '''
+                <script>
+                (function() {
+                  var menu = document.getElementById('memberActionMenu');
+                  if (!menu) return;
+                  var editor = document.getElementById('editMemberModal');
+                  var activeTrigger = null;
+                  document.body.appendChild(menu);
+                  if (editor) document.body.appendChild(editor);
+
+                  function closeMenu() {
+                    menu.hidden = true;
+                    if (activeTrigger) activeTrigger.setAttribute('aria-expanded', 'false');
+                    activeTrigger = null;
+                  }
+
+                  function openMenu(trigger) {
+                    if (activeTrigger === trigger) {
+                      closeMenu();
+                      return;
+                    }
+                    closeMenu();
+                    activeTrigger = trigger;
+                    trigger.setAttribute('aria-expanded', 'true');
+                    menu.hidden = false;
+                    var rect = trigger.getBoundingClientRect();
+                    var menuRect = menu.getBoundingClientRect();
+                    var left = Math.max(8, Math.min(rect.right - menuRect.width, window.innerWidth - menuRect.width - 8));
+                    var top = rect.bottom + 6;
+                    if (top + menuRect.height > window.innerHeight - 8) {
+                      top = Math.max(8, rect.top - menuRect.height - 6);
+                    }
+                    menu.style.left = left + 'px';
+                    menu.style.top = top + 'px';
+                  }
+
+                  function closeMemberEditor() {
+                    if (!editor) return;
+                    editor.classList.remove('open');
+                    editor.setAttribute('aria-hidden', 'true');
+                    document.body.style.overflow = '';
+                  }
+                  window.closeMemberEditor = closeMemberEditor;
+
+                  function openMemberEditor(member) {
+                    if (!editor) return;
+                    document.getElementById('editMemberId').value = member.id;
+                    document.getElementById('editMemberName').value = member.name;
+                    document.getElementById('editMemberPhone').value = member.phone;
+                    document.getElementById('editMemberDesignation').value = member.designation;
+                    document.getElementById('editMemberOperator').value = member.operator;
+                    document.getElementById('editMemberBalance').value = member.balance;
+                    editor.classList.add('open');
+                    editor.setAttribute('aria-hidden', 'false');
+                    document.body.style.overflow = 'hidden';
+                    document.getElementById('editMemberName').focus();
+                  }
+
+                  document.addEventListener('click', function(event) {
+                    var trigger = event.target.closest('.member-action-trigger');
+                    if (trigger) {
+                      event.preventDefault();
+                      openMenu(trigger);
+                      return;
+                    }
+                    var action = event.target.closest('[data-member-action]');
+                    if (action && menu.contains(action)) {
+                      if (action.disabled || !activeTrigger) return;
+                      var member = {
+                        id: activeTrigger.dataset.memberId,
+                        name: activeTrigger.dataset.memberName,
+                        phone: activeTrigger.dataset.memberPhone,
+                        designation: activeTrigger.dataset.memberDesignation,
+                        operator: activeTrigger.dataset.memberOperator,
+                        balance: activeTrigger.dataset.memberBalance
+                      };
+                      closeMenu();
+                      if (action.dataset.memberAction === 'edit') openMemberEditor(member);
+                      if (action.dataset.memberAction === 'print') window.open('/print_member/' + encodeURIComponent(member.id), '_blank', 'noopener');
+                      if (action.dataset.memberAction === 'delete') confirmDelete(member.id, member.name);
+                      return;
+                    }
+                    if (editor && event.target === editor) closeMemberEditor();
+                    if (!menu.contains(event.target)) closeMenu();
+                  });
+
+                  window.addEventListener('scroll', closeMenu, true);
+                  window.addEventListener('resize', closeMenu);
+                  document.addEventListener('keydown', function(event) {
+                    if (event.key === 'Escape') {
+                      closeMenu();
+                      closeMemberEditor();
+                    }
+                  });
+                })();
+                </script>
+        '''
+        content_area += member_edit_modal_html + member_action_menu_html + member_action_script
         content_area += add_member_modal_html
         if request.args.get('show_add_member') == '1' and perm('members', 'add'):
             content_area += '<script>document.body.style.overflow = "hidden";</script>'
@@ -4038,7 +4317,7 @@ def add_employee():
         duplicate = conn.execute("SELECT 1 FROM employees WHERE phone = ? LIMIT 1", (phone,)).fetchone()
         if duplicate:
             conn.close()
-            return redirect(url_for('dashboard', tab='employees', success_msg='Error: This phone number already exists!'))
+            return redirect(url_for('dashboard', tab='employees', success_msg='Error: This phone number already exists. Enable Allow Duplicate Phone in Settings to reuse it!'))
     conn.execute("INSERT INTO employees (name, phone, designation, operator, balance, used, created_date) VALUES (?, ?, ?, ?, ?, 0, CURRENT_DATE)",
                  (name, phone, designation, operator, balance))
     log_act(conn, f"New member added: {name} ({phone})")
@@ -4048,7 +4327,91 @@ def add_employee():
     conn.close()
     return redirect(url_for('dashboard', tab='employees', success_msg=f"New member '{name}' added successfully!"))
 
-@app.route('/delete_member/<int:emp_id>')
+@app.route('/edit_member', methods=['POST'])
+def edit_member():
+    if not session.get('logged_in') or not perm('members', 'edit'):
+        return _deny()
+
+    emp_id = to_int(request.form.get('emp_id'), -1)
+    name = request.form.get('name', '').strip()
+    phone = request.form.get('phone', '').strip()
+    designation = request.form.get('designation', '').strip()
+    operator = request.form.get('operator', '').strip()
+    balance_raw = request.form.get('balance', '').strip()
+    if emp_id < 1 or not name or not phone or not designation or not operator or not balance_raw:
+        return redirect(url_for('dashboard', tab='employees', success_msg='Error: All member fields are required!'))
+    try:
+        balance = int(balance_raw)
+    except ValueError:
+        return redirect(url_for('dashboard', tab='employees', success_msg='Error: Balance must be a whole number!'))
+
+    app_settings = load_settings()
+    conn = sqlite3.connect(DB_NAME)
+    conn.row_factory = sqlite3.Row
+    emp = conn.execute("SELECT * FROM employees WHERE id = ?", (emp_id,)).fetchone()
+    if not emp:
+        conn.close()
+        return redirect(url_for('dashboard', tab='employees', success_msg='Error: Member not found!'))
+
+    old_balance = to_int(emp['balance'])
+    balance_out_of_range = (
+        balance < to_int(app_settings.get('min_balance', 0))
+        or balance > to_int(app_settings.get('max_balance', 100000))
+    )
+    if balance != old_balance and balance_out_of_range:
+        conn.close()
+        return redirect(url_for('dashboard', tab='employees', success_msg='Error: Balance is outside the configured limits!'))
+
+    phone_changed = phone != emp['phone']
+    operator_changed = operator != emp['operator']
+    if phone_changed or operator_changed:
+        if not phone.isdigit() or len(phone) != 11 or not phone.startswith('01'):
+            conn.close()
+            return redirect(url_for('dashboard', tab='employees', success_msg='Error: Invalid phone number format!'))
+
+        active_ops = app_settings.get('active_operators', DEFAULT_SETTINGS['active_operators'])
+        if isinstance(active_ops, str):
+            active_ops = [x.strip() for x in active_ops.split(',') if x.strip()]
+        if operator not in active_ops:
+            conn.close()
+            return redirect(url_for('dashboard', tab='employees', success_msg='Error: This operator is disabled in Settings!'))
+
+        prefix_rules = app_settings.get('operator_prefixes', DEFAULT_SETTINGS['operator_prefixes'])
+        allowed_prefixes = [x.strip() for x in str(prefix_rules.get(operator, '')).split(',') if x.strip()]
+        if phone[:3] not in allowed_prefixes:
+            conn.close()
+            return redirect(url_for('dashboard', tab='employees', success_msg=f'Error: Phone prefix {phone[:3]} does not match selected operator {operator}!'))
+
+    if phone_changed and not app_settings.get('allow_duplicate_phone', False):
+        duplicate = conn.execute(
+            "SELECT 1 FROM employees WHERE phone = ? AND id != ? LIMIT 1",
+            (phone, emp_id)
+        ).fetchone()
+        if duplicate:
+            conn.close()
+            return redirect(url_for('dashboard', tab='employees', success_msg='Error: This phone number already exists!'))
+
+    try:
+        updated = conn.execute(
+            "UPDATE employees SET name = ?, phone = ?, designation = ?, operator = ?, balance = ? WHERE id = ?",
+            (name, phone, designation, operator, balance, emp_id)
+        )
+    except sqlite3.IntegrityError:
+        conn.close()
+        return redirect(url_for('dashboard', tab='employees', success_msg='Error: This member conflicts with an existing employee record!'))
+    if updated.rowcount != 1:
+        conn.close()
+        return redirect(url_for('dashboard', tab='employees', success_msg='Error: Member not found!'))
+
+    log_act(conn, f"Updated member: {emp['name']} ({phone})")
+    if balance > old_balance:
+        fund_record(conn, 'out', balance - old_balance, 'Member balance adjustment', f"{name}: ৳{old_balance} to ৳{balance}")
+    conn.commit()
+    conn.close()
+    return redirect(url_for('dashboard', tab='employees', success_msg=f"Member '{name}' updated successfully!"))
+
+
+@app.route('/delete_member/<int:emp_id>', methods=['POST'])
 def delete_member(emp_id):
     if not session.get('logged_in') or not perm('members', 'delete'):
         return _deny()
