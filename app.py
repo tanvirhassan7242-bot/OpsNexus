@@ -2129,15 +2129,72 @@ def dashboard():
       </script>
         '''
     elif tab == 'employees':
+        add_member_modal_html = ''
+        if perm('members', 'add'):
+            member_settings = load_settings()
+            active_operators = member_settings.get('active_operators', DEFAULT_SETTINGS['active_operators'])
+            if isinstance(active_operators, str):
+                active_operators = [x.strip() for x in active_operators.split(',') if x.strip()]
+            operator_options = ''.join(
+                f'<option value="{esc(operator)}">{esc(operator)}</option>'
+                for operator in active_operators
+            )
+            show_add_member = request.args.get('show_add_member') == '1'
+            add_member_modal_html = f'''
+                <div id="addMemberModal" role="dialog" aria-modal="true" aria-labelledby="addMemberTitle" style="display: {'flex' if show_add_member else 'none'}; position: fixed; inset: 0; background: rgba(15, 23, 42, .55); z-index: 2000; justify-content: center; align-items: center; padding: 16px;">
+                  <div style="background: var(--surface); color: var(--text); padding: 24px; border-radius: 14px; width: 100%; max-width: 480px; max-height: 90vh; overflow-y: auto; box-shadow: 0 18px 48px rgba(0, 0, 0, .28);">
+                    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 18px;">
+                      <h3 id="addMemberTitle" style="margin: 0;">Add Member</h3>
+                      <a href="/dashboard?tab=employees" aria-label="Close Add Member form" style="font-size: 24px; color: var(--text-muted); text-decoration: none;">&times;</a>
+                    </div>
+                    <form class="add-member-form" action="/add_employee" method="POST" style="display: grid; gap: 12px;">
+                      <label>Name<input name="name" type="text" required></label>
+                      <label>Phone<input name="phone" type="tel" inputmode="numeric" pattern="01[0-9]{{9}}" maxlength="11" required></label>
+                      <label>Designation<input name="designation" type="text" required></label>
+                      <label>Operator<select name="operator" required>{operator_options}</select></label>
+                      <label>Opening balance<input name="balance" type="number" min="{esc(member_settings.get('min_balance', 0))}" max="{esc(member_settings.get('max_balance', 100000))}" value="{esc(member_settings.get('default_balance', 0))}"></label>
+                      <div style="display: flex; justify-content: flex-end; gap: 10px; margin-top: 6px;">
+                        <a href="/dashboard?tab=employees" style="padding: 9px 14px; color: var(--text); text-decoration: none;">Cancel</a>
+                        <button type="submit" style="padding: 9px 16px; border: 0; border-radius: 8px; background: var(--accent); color: var(--on-accent); cursor: pointer;">Add Member</button>
+                      </div>
+                    </form>
+                  </div>
+                </div>
+            '''
         content_area = '''
-                  <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 18px;">
-                  <h2 style="margin: 0; color: var(--text); font-size: 20px;">All Members List</h2>
-                  <p style="margin: 3px 0 0 0; color: var(--text-muted); font-size: 13px;">List of all system users</p>
-                </div>
-                <div style="display: flex; gap: 8px; align-items: center;">
-                  <button class="btn-refresh" style="padding: 6px 12px; background: var(--accent); color: var(--on-accent); border: none; border-radius: 6px; font-size: 12px; cursor: pointer;" title="Manual refresh">Refresh</button>
-                  <span class="live-indicator" style="color: var(--warning); font-size: 12px;">Live</span>
-                </div>
+                <style>
+                  .add-member-form label {
+                    display: grid;
+                    gap: 5px;
+                    color: var(--text2);
+                    font-size: 13px;
+                    font-weight: 600;
+                  }
+                  .add-member-form input,
+                  .add-member-form select {
+                    box-sizing: border-box;
+                    width: 100%;
+                  }
+                  .d3-page.d3-p-employees .d3-hero .d3-toolbar {
+                    margin: 0 0 0 auto !important;
+                    padding: 0 !important;
+                    background: transparent !important;
+                    border: 0 !important;
+                    box-shadow: none !important;
+                  }
+                  .d3-page.d3-p-employees .d3-hero .d3-toolbar a {
+                    display: inline-flex;
+                    align-items: center;
+                    gap: 8px;
+                    padding: 10px 16px;
+                    border: 1px solid rgba(255, 255, 255, .55) !important;
+                    border-radius: 9px;
+                    background: rgba(255, 255, 255, .16) !important;
+                    color: #fff !important;
+                    font-weight: 700;
+                    text-decoration: none;
+                  }
+                </style>
                 <div style="overflow-x: auto; border: 1px solid var(--border); border-radius: 8px; padding: 16px;">
                   <table style="width: 100%; border-collapse: collapse; font-size: 13px;">
                     <thead>
@@ -2154,7 +2211,8 @@ def dashboard():
                     </tbody>
                   </table>
                 </div>
-              </div>'''  # employees content_area assignment
+              </div>'''
+        content_area += add_member_modal_html
     elif tab == 'ai_slide':
             slide_data = '''''
                 <div style="background: var(--surface); border-radius: 8px; padding: 16px; margin: 16px 0; border-left: 4px solid var(--accent);">
@@ -2865,7 +2923,7 @@ def dashboard():
 
     # ---- 3D page chrome: hero banner + theme-aware wrapper for Members / User Profile / Settings / Reports / Access ----
     _D3_HERO = {
-        'employees': ('', 'All Members List', '', 'Members', None),
+        'employees': ('', '', '', 'Members', None),
         'requisitions': ('', '', '', 'Requisition', None),
         'users': ('', 'User Profile', '', 'Accounts', None),
         'reports': ('', 'Reports', '', 'Print ready', 'Refresh'),
@@ -2876,8 +2934,12 @@ def dashboard():
         _blocked = ('Access denied' in content_area[:400]) and tab != 'access'
         if tab in _D3_HERO and not _fund_view and not _blocked:
             icon, title, desc, section, toolbar_label = _D3_HERO[tab]
-            # Build custom toolbar for requisitions tab: Filter + Add New Requisition on the right
-            if tab == 'requisitions':
+            if tab == 'employees':
+                toolbar_html = ''
+                if perm('members', 'add'):
+                    toolbar_html = '<a href="/dashboard?tab=employees&show_add_member=1"><span aria-hidden="true">+</span> Add Member</a>'
+            elif tab == 'requisitions':
+                # Build custom toolbar for requisitions tab: Filter + Add New Requisition on the right
                 toolbar_html = '<div class="d3-toolbar" style="justify-content: flex-end; padding: 8px 12px;">'
                 toolbar_html += '<button type="button" id="filterBtn" style="background: #2563EB; color: white; padding: 8px 16px; border-radius: 6px; border: none; font-size: 14px;">🔍 Filter</button>'
                 toolbar_html += '<a href="/dashboard?tab=requisitions&show_add_req=1" style="background: #2563EB; color: white; padding: 8px 16px; border-radius: 6px; text-decoration: none; font-size: 14px; margin-left: 8px;">+ Add New Requisition</a>'
