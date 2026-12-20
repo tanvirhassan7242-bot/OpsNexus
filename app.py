@@ -2850,9 +2850,9 @@ def dashboard():
 
     # ---- 3D page chrome: hero banner + theme-aware wrapper for Members / User Profile / Settings / Reports / Access ----
     _D3_HERO = {
-        'employees': ('', 'All Members List', '', 'Members', 'Add Member'),
+        'employees': ('', 'All Members List', '', 'Members', None),
         'requisitions': ('', 'Office Requisition', '', 'Requisition', 'Submit'),
-        'users': ('', 'User Profile', '', 'Accounts', 'Add User'),
+        'users': ('', 'User Profile', '', 'Accounts', None),
         'reports': ('', 'Reports', '', 'Print ready', 'Refresh'),
         'settings': ('', 'Settings', '', 'System', None),
     }
