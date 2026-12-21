@@ -1,2 +1,5 @@
+.env
+database.db
+__pycache__/
 app.py.bak
 check_themes.py

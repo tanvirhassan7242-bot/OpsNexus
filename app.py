@@ -8,7 +8,6 @@ except ImportError:
 from werkzeug.security import generate_password_hash, check_password_hash
 import random
 import secrets
-import sqlite3
 import os
 from dotenv import load_dotenv
 load_dotenv()
@@ -28,6 +27,7 @@ import ssl
 from email.message import EmailMessage
 import requests
 from concurrent.futures import ThreadPoolExecutor
+from itsdangerous import URLSafeTimedSerializer
 from functools import lru_cache
 from pptx import Presentation
 from pptx.dml.color import RGBColor
@@ -41,6 +41,9 @@ from flask import send_file
 app = Flask(__name__)
 # NOTE: Production-e environment variable diye set korben (SECRET_KEY, ADMIN_IDENTIFIER, ADMIN_PASSWORD)
 app.secret_key = os.environ.get('SECRET_KEY', 'opsnexus_secret_key')
+# Stateless OTP serializer - works on Vercel read-only filesystem
+# Uses app.secret_key + 5-minute expiry for OTP signing
+otp_serializer = URLSafeTimedSerializer(app.secret_key)
 # Stay logged in for 12 hours (refreshed on every click) so the session does not drop while working
 app.config['PERMANENT_SESSION_LIFETIME'] = _TD(hours=12)
 app.config['SESSION_COOKIE_SAMESITE'] = 'Lax'
@@ -2095,30 +2098,73 @@ def send_verification_email(email, code, purpose):
         % (esc(action), code),
         subtype='html')
 
-    sender = (os.environ.get('SMTP_EMAIL') or os.environ.get('EMAIL_FROM') or '').strip()
-    smtp_password = os.environ.get('SMTP_APP_PASSWORD', '').strip()
-    resend_key = os.environ.get('RESEND_API_KEY', '').strip()
-    brevo_key = os.environ.get('BREVO_API_KEY', '').strip()
-    failures = []
+    # Safely read SMTP config from env vars with fallbacks and strip whitespace/newlines
+    smtp_email = (os.getenv('SMTP_EMAIL') or os.getenv('MAIL_USERNAME') or os.getenv('EMAIL_FROM') or os.getenv('SENDER_EMAIL') or '').strip().replace(" ", "")
+    smtp_password = (os.getenv('SMTP_APP_PASSWORD') or os.getenv('MAIL_PASSWORD') or '').strip().replace(" ", "")
+
+    # Default SMTP host/port for Gmail
+    smtp_host = os.getenv('SMTP_HOST') or 'smtp.gmail.com'
+    smtp_port = int(os.getenv('SMTP_PORT') or 587)
+
+    sender = smtp_email
 
     if sender and smtp_password:
         message['From'] = sender
         try:
-            with smtplib.SMTP('smtp.gmail.com', 587, timeout=15) as smtp:
+            with smtplib.SMTP(smtp_host, smtp_port, timeout=15) as smtp:
                 smtp.ehlo()
-                smtp.starttls(context=ssl.create_default_context())
+                smtp.starttls()
                 smtp.ehlo()
                 smtp.login(sender, smtp_password)
                 smtp.send_message(message)
             return
-        except (smtplib.SMTPException, OSError, ssl.SSLError):
-            app.logger.exception('Gmail SMTP delivery failed for verification email.')
-            failures.append('Gmail SMTP')
+        except Exception as e:
+            # Log the exact underlying Python exception for diagnostics
+            error_detail = f"{type(e).__name__}: {str(e)}"
+            app.logger.exception(f'Gmail SMTP delivery failed for verification email: {error_detail}')
+            # Also print to console for immediate feedback
+            print(f'❌ send_verification_email FAILED: {error_detail}')
+            if "AuthenticationError" in type(e).__name__.lower() or "authentication" in str(e).lower():
+                print("💡 Gmail App Password required: Generate at https://myaccount.google.com/apppasswords")
+                print("💡 Use 16-character app password, NOT your regular Gmail password")
+    else:
+        print(f'⚠️ send_verification_email skipped: sender="{sender}", password_len={len(smtp_password) if smtp_password else 0}')
 
-    if not sender:
-        if resend_key or brevo_key:
-            raise RuntimeError('Set SMTP_EMAIL or EMAIL_FROM to use the configured email API provider.')
-        raise RuntimeError('Email delivery is not configured.')
+    # Fallback to Resend API key if configured
+    resend_key = os.getenv('RESEND_API_KEY', '').strip().replace(" ", "")
+    brevo_key = os.getenv('BREVO_API_KEY', '').strip().replace(" ", "")
+
+    if resend_key:
+        try:
+            import requests
+            response = requests.post(
+                'https://api.resend.com/emails',
+                headers={'Authorization': 'Bearer ' + resend_key, 'Content-Type': 'application/json'},
+                json={'from': sender, 'to': [email], 'subject': subject,
+                      'text': text, 'html': message.get_body(preferencelist=('html',)).get_content()},
+                timeout=12)
+            response.raise_for_status()
+            return
+        except Exception as e:
+            app.logger.exception(f'Resend delivery failed for verification email: {str(e)}')
+            print(f'❌ Resend delivery failed: {str(e)}')
+
+    if brevo_key:
+        try:
+            response = requests.post(
+                'https://api.brevo.com/v3/smtp/email',
+                headers={'api-key': brevo_key, 'Content-Type': 'application/json'},
+                json={'sender': {'email': sender}, 'to': [{'email': email}],
+                      'subject': subject, 'textContent': text,
+                      'htmlContent': message.get_body(preferencelist=('html',)).get_content()},
+                timeout=12)
+            response.raise_for_status()
+            return
+        except Exception as e:
+            app.logger.exception(f'Brevo delivery failed for verification email: {str(e)}')
+            print(f'❌ Brevo delivery failed: {str(e)}')
+
+    raise RuntimeError('Email delivery failed for all configured providers. Check SMTP credentials or API keys.')
 
     if resend_key:
         try:
@@ -2361,60 +2407,34 @@ def send_auth_email_code():
     if purpose == 'register' and not email_provider_ok(email):
         return jsonify(error='Use an email address from a supported provider.'), 400
 
-    conn = _db()
+    # Generate 6-digit OTP
+    code = '%06d' % secrets.randbelow(1000000)
+    now = _utc_now()
+    expires_at = (now + _TD(minutes=5)).strftime(TS_FMT)
+
+    # STATISTO: Sign the OTP into Flask session (works on Vercel read-only filesystem)
+    # The signed value contains: code, email, purpose, expiry timestamp
+    otp_data = {
+        'code': code,
+        'email': email,
+        'purpose': purpose,
+        'expires_at': expires_at
+    }
+    signed_otp = otp_serializer.dumps(otp_data)
+
+    # Store only the signed token in session (no SQLite write needed)
+    session['otp_token'] = signed_otp
+
+    # Send email via SMTP
     try:
-        if purpose == 'register':
-            exists = conn.execute(
-                "SELECT 1 FROM app_users WHERE email=? COLLATE NOCASE", (email,)
-            ).fetchone()
-            if exists or email == ADMIN_IDENTIFIER.lower():
-                return jsonify(error='An account with this email already exists.'), 409
-            account = None
-        else:
-            account = conn.execute(
-                "SELECT id FROM app_users WHERE email=? COLLATE NOCASE AND status='Active'",
-                (email,)).fetchone()
-            if not account or email == ADMIN_IDENTIFIER.lower():
-                return jsonify(success=True, message='If an active account uses that email, a reset code has been sent.')
+        send_verification_email(email, code, purpose)
+    except RuntimeError as exc:
+        # Clean up signed token on email failure
+        session.pop('otp_token', None)
+        app.logger.error("Verification email could not be delivered: %s", exc)
+        return jsonify(error=f'Could not send a code: {str(exc)}'), 503
 
-        recent = conn.execute(
-            "SELECT created_at FROM email_codes WHERE email=? COLLATE NOCASE AND purpose=? "
-            "ORDER BY id DESC LIMIT 1", (email, purpose)).fetchone()
-        if recent:
-            try:
-                created = _DT.strptime(recent['created_at'], TS_FMT)
-                retry_after = 60 - int((_utc_now() - created).total_seconds())
-            except (TypeError, ValueError):
-                retry_after = 0
-            if retry_after > 0:
-                if purpose == 'reset':
-                    return jsonify(success=True, message='If an active account uses that email, a reset code has been sent.')
-                return jsonify(error='Please wait before requesting another code.',
-                               retry_after=retry_after), 429
-
-        code = '%06d' % secrets.randbelow(1000000)
-        now = _utc_now()
-        created_at = now.strftime(TS_FMT)
-        expires_at = (now + _TD(minutes=5)).strftime(TS_FMT)
-        conn.execute("DELETE FROM email_codes WHERE email=? COLLATE NOCASE AND purpose=?",
-                     (email, purpose))
-        cur = conn.execute(
-            "INSERT INTO email_codes (email,code,purpose,expires_at,created_at,attempts) "
-            "VALUES (?,?,?,?,?,0)",
-            (email, generate_password_hash(code), purpose, expires_at, created_at))
-        code_id = cur.lastrowid
-        conn.commit()
-        try:
-            send_verification_email(email, code, purpose)
-        except RuntimeError as exc:
-            conn.execute("DELETE FROM email_codes WHERE id=?", (code_id,))
-            conn.commit()
-            app.logger.error("Verification email could not be delivered: %s", exc)
-            return jsonify(error='Could not send the verification email. Check the email service configuration and try again.'), 503
-
-        return jsonify(success=True, message='A 6-digit code was sent to your email.', expires_in=300)
-    finally:
-        conn.close()
+    return jsonify(success=True, message='A 6-digit code was sent to your email.', expires_in=300, otp_token=signed_otp)
 
 
 @app.route('/register', methods=['GET', 'POST'])
@@ -2447,6 +2467,30 @@ def register():
         elif not re.fullmatch(r'\d{6}', entered_code):
             error = 'Enter the 6-digit code sent to your email.'
         else:
+            # Verify the signed OTP from session (stateless, works on Vercel read-only filesystem)
+            signed_otp = session.get('otp_token')
+            if not signed_otp:
+                session.pop('otp_token', None)
+                return jsonify(error='No OTP session found. Request a new code.'), 400
+            try:
+                from itsdangerous import BadSignature, SignatureExpired
+                data = otp_serializer.loads(signed_otp, max_age=300)
+                if data['email'] != email or data['purpose'] != 'register':
+                    session.pop('otp_token', None)
+                    return jsonify(error='OTP mismatch. Request a new code.'), 400
+                if _is_expired(data['expires_at']):
+                    session.pop('otp_token', None)
+                    return jsonify(error='The verification code has expired. Request a new code.'), 400
+            except BadSignature:
+                session.pop('otp_token', None)
+                return jsonify(error='Invalid OTP signature. Request a new code.'), 400
+            except SignatureExpired:
+                session.pop('otp_token', None)
+                return jsonify(error='The verification code has expired. Request a new code.'), 400
+            except Exception as e:
+                session.pop('otp_token', None)
+                return jsonify(error=f'OTP verification failed: {str(e)}'), 400
+
             conn = _db()
             try:
                 conn.execute('BEGIN IMMEDIATE')
@@ -2455,44 +2499,32 @@ def register():
                 if dup or email == ADMIN_IDENTIFIER.lower():
                     error = 'An account with this email or phone number already exists.'
                 else:
-                    code_row = conn.execute(
-                        "SELECT id,code,expires_at,attempts FROM email_codes "
-                        "WHERE email=? COLLATE NOCASE AND purpose='register' ORDER BY id DESC LIMIT 1",
-                        (email,)).fetchone()
-                    if not code_row or _is_expired(code_row['expires_at']):
-                        error = 'The verification code is missing or expired. Request a new code.'
-                    elif code_row['attempts'] >= OTP_MAX_ATTEMPTS:
-                        conn.execute("DELETE FROM email_codes WHERE id=?", (code_row['id'],))
-                        error = 'Too many incorrect attempts. Request a new code.'
-                    elif not check_password_hash(code_row['code'], entered_code):
-                        attempts = code_row['attempts'] + 1
-                        conn.execute("UPDATE email_codes SET attempts=? WHERE id=?", (attempts, code_row['id']))
-                        error = 'Incorrect verification code.'
+                    # OTP verification passed via signed session - proceed with account creation
+                    new_id = None
+                    for _ in range(40):
+                        candidate = 'USR-%d' % (1000 + secrets.randbelow(9000))
+                        if not conn.execute(
+                                "SELECT 1 FROM app_users WHERE user_id=? COLLATE NOCASE",
+                                (candidate,)).fetchone():
+                            new_id = candidate
+                            break
+                    if not new_id:
+                        error = 'Could not allocate a user ID. Please try again.'
                     else:
-                        new_id = None
-                        for _ in range(40):
-                            candidate = 'USR-%d' % (1000 + secrets.randbelow(9000))
-                            if not conn.execute(
-                                    "SELECT 1 FROM app_users WHERE user_id=? COLLATE NOCASE",
-                                    (candidate,)).fetchone():
-                                new_id = candidate
-                                break
-                        if not new_id:
-                            error = 'Could not allocate a user ID. Please try again.'
-                        else:
-                            conn.execute(
-                                "INSERT INTO app_users (full_name,user_id,email,password_hash,role,status,phone,approved_by) "
-                                "VALUES (?,?,?,?,'Member','Pending',?,?)",
-                                (full_name, new_id, email, generate_password_hash(password),
-                                 phone, 'Email verification'))
-                            conn.execute("DELETE FROM email_codes WHERE id=?", (code_row['id'],))
-                            log_act(conn, f"New Member account {new_id} registered with verified email and is pending HR approval")
-                            conn.commit()
-                            inner = ('<div class="auth-ok-icon">&#10003;</div>'
-                                     '<div class="auth-id-box">Your User ID<b>' + esc(new_id) + '</b></div>'
-                                     '<div class="auth-note">Your email is verified. HR must approve your account before you can log in.</div>'
-                                     '<a class="auth-submit" href="/">Go to login</a>')
-                            return _auth_page('Account Created', 'Email verified!', 'Your account request was submitted.', inner)
+                        conn.execute(
+                            "INSERT INTO app_users (full_name,user_id,email,password_hash,role,status,phone,approved_by) "
+                            "VALUES (?,?,?,?,'Member','Pending',?,?)",
+                            (full_name, new_id, email, generate_password_hash(password),
+                             phone, 'Email verification'))
+                        # Clean up the signed OTP from session
+                        session.pop('otp_token', None)
+                        log_act(conn, f"New Member account {new_id} registered with verified email and is pending HR approval")
+                        conn.commit()
+                        inner = ('<div class="auth-ok-icon">&#10003;</div>'
+                                 '<div class="auth-id-box">Your User ID<b>' + esc(new_id) + '</b></div>'
+                                 '<div class="auth-note">Your email is verified. HR must approve your account before you can log in.</div>'
+                                 '<a class="auth-submit" href="/">Go to login</a>')
+                        return _auth_page('Account Created', 'Email verified!', 'Your account request was submitted.', inner)
                 if conn.in_transaction:
                     conn.commit()
             finally:
@@ -2575,6 +2607,31 @@ def forgot_password():
         elif password != confirm:
             error = 'Passwords do not match.'
         else:
+            # Verify the signed OTP from session (stateless, works on Vercel read-only filesystem)
+            signed_otp = session.get('otp_token')
+            if not signed_otp:
+                session.pop('otp_token', None)
+                return jsonify(error='No OTP session found. Request a new code.'), 400
+            try:
+                from itsdangerous import BadSignature, SignatureExpired
+                data = otp_serializer.loads(signed_otp, max_age=300)
+                if data['email'] != email or data['purpose'] != 'reset':
+                    session.pop('otp_token', None)
+                    return jsonify(error='OTP mismatch. Request a new code.'), 400
+                if _is_expired(data['expires_at']):
+                    session.pop('otp_token', None)
+                    return jsonify(error='The reset code has expired. Request a new code.'), 400
+            except BadSignature:
+                session.pop('otp_token', None)
+                return jsonify(error='Invalid OTP signature. Request a new code.'), 400
+            except SignatureExpired:
+                session.pop('otp_token', None)
+                return jsonify(error='The reset code has expired. Request a new code.'), 400
+            except Exception as e:
+                session.pop('otp_token', None)
+                return jsonify(error=f'OTP verification failed: {str(e)}'), 400
+
+            # Check that the email has an active account
             conn = _db()
             try:
                 conn.execute('BEGIN IMMEDIATE')
@@ -2584,32 +2641,15 @@ def forgot_password():
                 if not acc or email == ADMIN_IDENTIFIER.lower():
                     error = 'No active account found with that email.'
                 else:
-                    code_row = conn.execute(
-                        "SELECT id,code,expires_at,attempts FROM email_codes "
-                        "WHERE email=? COLLATE NOCASE AND purpose='reset' ORDER BY id DESC LIMIT 1",
-                        (email,)).fetchone()
-                    if not code_row or _is_expired(code_row['expires_at']):
-                        error = 'The reset code is missing or expired. Request a new code.'
-                    elif code_row['attempts'] >= OTP_MAX_ATTEMPTS:
-                        conn.execute("DELETE FROM email_codes WHERE id=?", (code_row['id'],))
-                        error = 'Too many incorrect attempts. Request a new code.'
-                    elif not check_password_hash(code_row['code'], entered_code):
-                        attempts = code_row['attempts'] + 1
-                        if attempts >= OTP_MAX_ATTEMPTS:
-                            conn.execute("DELETE FROM email_codes WHERE id=?", (code_row['id'],))
-                            error = 'Too many incorrect attempts. Request a new code.'
-                        else:
-                            conn.execute("UPDATE email_codes SET attempts=? WHERE id=?",
-                                         (attempts, code_row['id']))
-                            error = 'Incorrect reset code.'
-                    else:
-                        conn.execute("UPDATE app_users SET password_hash=? WHERE id=?",
-                                     (generate_password_hash(password), acc['id']))
-                        conn.execute("DELETE FROM email_codes WHERE id=?", (code_row['id'],))
-                        log_act(conn, f"Password reset for {acc['user_id']} after email-code verification")
-                        conn.commit()
-                        return redirect(url_for('login', recovery='success'))
-                conn.commit()
+                    # OTP verification passed - reset the password
+                    new_password = generate_password_hash(password)
+                    conn.execute("UPDATE app_users SET password_hash=? WHERE id=?",
+                                 (new_password, acc['id']))
+                    # Clean up the signed OTP from session
+                    session.pop('otp_token', None)
+                    log_act(conn, f"Password reset for {acc['user_id']} after email-code verification")
+                    conn.commit()
+                    return redirect(url_for('login', recovery='success'))
             finally:
                 conn.close()
 
