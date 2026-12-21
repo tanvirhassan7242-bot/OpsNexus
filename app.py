@@ -621,6 +621,7 @@ def _build_theme_css():
                 t['head'], t['onaccent'], t['inp'], 'dark' if t['dark'] else 'light') +
             '--accent-primary:%s;--accent-secondary:%s;--accent-border:color-mix(in srgb,%s 20%%,transparent);--banner-bg:%s;--banner-border:%s;' % (
                 accent, secondary, accent, banner, accent) +
+            '--kpi-primary:%s;--kpi-approved:#34d399;--kpi-pending:#fbbf24;--kpi-rejected:#fb7185;' % accent +
             '--glow-color:%s;--card-surface:linear-gradient(165deg,%s,%s);--theme-motion:%s;' % (
                 glow, t['surface'], t['surface2'], THEME_MOTIONS.get(k, 'themeShimmer')) +
             '--bg:%s;--bg-surface:%s;--bg-surface2:%s;--border:%s;--border-in:%s;' % (
@@ -698,6 +699,44 @@ def _build_theme_css():
     rule(','.join(_inl(['color'], ['#475569', '#334155', '#333'])), 'color:var(--t-text2)!important')
     rule('[style^="color:#2563eb" i],[style*=";color:#2563eb" i],[style*=" color:#2563eb" i],[style^="color: #2563eb" i],[style*="; color: #2563eb" i],[style*=" color: #2563eb" i]', 'color:var(--t-accent)!important')
     rule('[style*="solid #e2e8f0" i],[style*="solid #cbd5e1" i],[style*="solid #f1f5f9" i]', 'border-color:var(--t-border)!important')
+    out.append('''
+html[data-theme] .section-header-bar{display:flex;align-items:center;justify-content:space-between;gap:16px;min-height:82px;margin:0 0 14px;padding:14px 18px;border:1px solid var(--t-border);border-radius:14px;background:color-mix(in srgb,var(--t-head) 76%,var(--t-surface));color:var(--t-text);box-shadow:none}
+html[data-theme] .section-header-main{display:flex;align-items:center;gap:13px;min-width:0}
+html[data-theme] .section-header-icon{display:grid;place-items:center;flex:0 0 42px;width:42px;height:42px;border:1px solid color-mix(in srgb,var(--t-accent) 28%,var(--t-border));border-radius:12px;background:color-mix(in srgb,var(--t-accent) 13%,var(--t-surface));color:var(--t-accent);font-size:20px}
+html[data-theme] .section-header-title{margin:0;color:var(--t-text);font-size:20px;font-weight:700;line-height:1.2}
+html[data-theme] .section-header-breadcrumb{display:flex;align-items:center;gap:7px;margin-top:5px;color:var(--t-muted);font-size:11px}
+html[data-theme] .section-header-breadcrumb a{color:var(--t-muted);text-decoration:none}
+html[data-theme] .section-header-breadcrumb a:hover{color:var(--t-accent)}
+html[data-theme] .section-header-actions{display:flex;align-items:center;justify-content:flex-end;gap:10px;flex-wrap:wrap}
+html[data-theme] .section-header-action{display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:36px;padding:8px 13px;border:1px solid var(--t-border)!important;border-radius:9px;background:var(--t-surface2)!important;color:var(--t-text)!important;box-shadow:none!important;font:inherit;font-size:13px;font-weight:650;text-decoration:none;white-space:nowrap;cursor:pointer}
+html[data-theme] .section-header-action:hover{border-color:var(--t-accent)!important;color:var(--t-accent)!important;background:var(--t-surface)!important}
+html[data-theme] .section-header-action.is-primary{border-color:var(--t-accent)!important;background:var(--t-accent)!important;color:var(--t-onaccent)!important}
+html[data-theme] .section-header-action.is-primary:hover{background:var(--t-hover)!important;color:var(--t-onaccent)!important}
+html[data-theme] .section-header-bar .live-indicator{display:inline-flex;align-items:center;gap:7px;color:var(--t-text2);font-size:12px;white-space:nowrap}
+html[data-theme] .section-header-bar .live-indicator:before{content:"";width:8px;height:8px;border-radius:50%;background:#22c55e;box-shadow:0 0 0 3px color-mix(in srgb,#22c55e 16%,transparent);animation:dashboard-live-pulse 1.7s ease-in-out infinite}
+html[data-theme] .section-header-bar .live-indicator.is-error:before{background:#ef4444;box-shadow:none;animation:none}
+html[data-theme] .section-kpi-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:0 0 16px}
+html[data-theme] .section-kpi-card{--kpi-tone:var(--kpi-primary);display:flex;align-items:center;gap:12px;min-width:0;min-height:88px;padding:13px 15px;border:1px solid color-mix(in srgb,var(--kpi-tone) 28%,var(--t-border));border-radius:12px;background:color-mix(in srgb,var(--t-surface) 86%,transparent);color:var(--t-text);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);box-shadow:none;transition:transform .18s ease,border-color .18s ease;animation:section-kpi-enter .42s both;animation-delay:calc(var(--kpi-index,0)*65ms)}
+html[data-theme] .section-kpi-card[data-tone="approved"]{--kpi-tone:var(--kpi-approved)}
+html[data-theme] .section-kpi-card[data-tone="pending"]{--kpi-tone:var(--kpi-pending)}
+html[data-theme] .section-kpi-card[data-tone="rejected"]{--kpi-tone:var(--kpi-rejected)}
+html[data-theme] .section-kpi-card:hover{transform:translateY(-1px);border-color:color-mix(in srgb,var(--kpi-tone) 55%,var(--t-border))}
+html[data-theme] .section-kpi-icon{display:grid;place-items:center;flex:0 0 38px;width:38px;height:38px;border:1px solid color-mix(in srgb,var(--kpi-tone) 22%,transparent);border-radius:10px;background:color-mix(in srgb,var(--kpi-tone) 13%,transparent);color:var(--kpi-tone);font-size:17px}
+html[data-theme] .section-kpi-copy{display:grid;gap:3px;min-width:0}
+html[data-theme] .section-kpi-label{overflow:hidden;color:var(--t-muted);font-size:11px;font-weight:650;letter-spacing:.04em;text-overflow:ellipsis;text-transform:uppercase;white-space:nowrap}
+html[data-theme] .section-kpi-value{color:var(--t-text);font-size:23px;font-weight:750;line-height:1.15;font-variant-numeric:tabular-nums}
+@keyframes section-kpi-enter{from{opacity:0;transform:translateY(7px)}to{opacity:1;transform:translateY(0)}}
+html[data-theme] .section-kpi-grid+.section-kpi-grid{margin-top:0}
+html[data-theme] .d3-page table thead tr{background:var(--t-surface2)!important;box-shadow:none!important}
+html[data-theme] .d3-page table thead th{background:transparent!important;color:var(--t-text)!important;border-color:var(--accent-border)!important;box-shadow:none!important}
+html[data-theme] .d3-page table tbody tr{background:color-mix(in srgb,var(--t-surface) 88%,transparent)!important;box-shadow:none!important}
+html[data-theme] .d3-page table tbody td{background:transparent!important;color:var(--t-text)!important;box-shadow:none!important}
+html[data-theme] .d3-page .report-table tbody tr:nth-child(even){background:transparent!important}
+html[data-theme] .d3-page :is(.member-action-trigger,.user-dots,.dropbtn){box-shadow:none!important;filter:none!important}
+@media(max-width:900px){html[data-theme] .section-kpi-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:600px){html[data-theme] .section-header-bar{align-items:flex-start;flex-wrap:wrap;padding:13px}.section-header-actions{width:100%;justify-content:flex-start!important}html[data-theme] .section-kpi-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}html[data-theme] .section-kpi-card{min-height:78px;padding:10px}.section-kpi-icon{flex-basis:32px!important;width:32px!important;height:32px!important}.section-kpi-value{font-size:20px!important}}
+@media(prefers-reduced-motion:reduce){html[data-theme] .section-kpi-card{animation:none!important;transition:none!important}}
+''')
     return '<style id="themeCss">' + '\n'.join(out) + '</style>'
 
 THEME_CSS = _build_theme_css()
@@ -927,6 +966,35 @@ def d3_hero(icon, title, desc, badge='', dot=False, toolbar=None):
     if toolbar:
         toolbar_html = '<div class="d3-toolbar">' + toolbar + '</div>'
     return ('<div class="d3-hero"><div class="d3-hero-in">' + icon_html + title_html + toolbar_html + b + '</div></div>')
+
+
+def _section_header_html(icon, title, action_html=''):
+    return (
+        '<header class="section-header-bar">'
+        '<div class="section-header-main">'
+        '<span class="section-header-icon" aria-hidden="true">' + esc(icon) + '</span>'
+        '<div><h1 class="section-header-title">' + esc(title) + '</h1>'
+        '<nav class="section-header-breadcrumb" aria-label="Breadcrumb">'
+        '<a href="/dashboard?tab=overview">Home</a><span aria-hidden="true">›</span>'
+        '<span aria-current="page">' + esc(title) + '</span></nav></div></div>'
+        + ('<div class="section-header-actions">' + action_html + '</div>' if action_html else '')
+        + '</header>'
+    )
+
+
+def _section_kpis_html(cards):
+    cards_html = []
+    for index, (label, value, icon, tone, element_id) in enumerate(cards):
+        value_id = ' id="' + esc(element_id) + '"' if element_id else ''
+        cards_html.append(
+            '<article class="section-kpi-card" data-tone="' + esc(tone) + '" style="--kpi-index:' + str(index) + '">'
+            '<span class="section-kpi-icon" aria-hidden="true">' + esc(icon) + '</span>'
+            '<span class="section-kpi-copy"><span class="section-kpi-label">' + esc(label) + '</span>'
+            '<strong class="section-kpi-value"' + value_id + '>' + esc(str(value)) + '</strong></span>'
+            '</article>'
+        )
+    return '<section class="section-kpi-grid" aria-label="Section summary">' + ''.join(cards_html) + '</section>'
+
 
 def build_theme_head(key):
     t = THEMES.get(key, THEMES['default'])
@@ -2280,18 +2348,6 @@ def dashboard():
         content_area = '''
         <style>
           .dashboard-live-page { --dash-accent: var(--accent-primary, var(--t-accent, #10b981)); --dash-border: var(--accent-border, color-mix(in srgb, var(--dash-accent) 20%, transparent)); }
-          .dashboard-live-page .dashboard-heading { display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:18px; }
-          .dashboard-live-page .dashboard-live-controls { display:flex;align-items:center;gap:12px; }
-          .dashboard-live-page .btn-refresh { padding:7px 13px!important;border:1px solid var(--dash-border)!important;border-radius:8px!important;background:var(--t-surface2)!important;color:var(--dash-accent)!important;box-shadow:none!important;transition:transform .16s ease,background .16s ease; }
-          .dashboard-live-page .btn-refresh:hover { transform:translateY(-1px);background:var(--t-surface)!important; }
-          .dashboard-live-page .live-indicator { display:inline-flex;align-items:center;gap:7px;color:var(--t-text2);font-size:12px;white-space:nowrap; }
-          .dashboard-live-page .live-indicator::before { content:"";width:8px;height:8px;border-radius:50%;background:#22c55e;box-shadow:0 0 0 3px color-mix(in srgb,#22c55e 16%,transparent);animation:dashboard-live-pulse 1.7s ease-in-out infinite; }
-          .dashboard-live-page .live-indicator.is-error::before { background:#ef4444;box-shadow:none;animation:none; }
-          .dashboard-live-page .metrics-grid { display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-bottom:14px; }
-          .dashboard-live-page .kpi-card { min-width:0;border:1px solid var(--dash-border);border-radius:12px;transition:transform .2s ease,border-color .2s ease,box-shadow .2s ease;animation:dashboard-card-enter .5s both;animation-delay:calc(var(--card-index,0)*70ms); }
-          .dashboard-live-page .kpi-card:hover { transform:translateY(-2px);border-color:var(--dash-accent);box-shadow:0 8px 20px color-mix(in srgb,var(--dash-accent) 10%,transparent); }
-          .dashboard-live-page .kpi-icon { display:inline-flex;align-items:center;justify-content:center;flex:0 0 76px;width:76px;min-height:26px;padding:3px 8px;border-radius:999px;font-size:12px;font-weight:700;line-height:1;text-align:center;white-space:nowrap; }
-          .dashboard-live-page .kpi-val { font-variant-numeric:tabular-nums; }
           .dashboard-live-page .dashboard-charts { display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin-bottom:14px; }
           .dashboard-live-page .dashboard-chart-card { position:relative;height:300px;display:flex;flex-direction:column;min-width:0;margin-bottom:0;border:1px solid var(--dash-border);border-radius:12px;background:color-mix(in srgb,var(--t-surface) 88%,transparent);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);box-shadow:none; }
           .dashboard-live-page .dashboard-chart-title { flex:0 0 auto;padding:13px 16px 10px;border-bottom:1px solid var(--dash-border);color:var(--t-text2);font-size:13px;font-weight:650; }
@@ -2317,80 +2373,13 @@ def dashboard():
           .dashboard-live-page .dashboard-chart-empty { position:absolute;inset:12px 16px 16px;display:grid;place-items:center;color:var(--t-muted);font-size:13px;text-align:center; }
           .dashboard-live-page .dashboard-chart-empty[hidden] { display:none; }
           .dashboard-live-page .dashboard-chart-card-wide { grid-column:1/-1;height:270px; }
-          @keyframes dashboard-live-pulse { 50% { opacity:.45;transform:scale(.84); } }
           @keyframes dashboard-area-reveal { from { opacity:0; } to { opacity:1; } }
           @keyframes dashboard-bar-rise { from { transform:scaleY(.04);opacity:.2; } to { transform:scaleY(1);opacity:.82; } }
           @keyframes dashboard-target-dash { to { stroke-dashoffset:-44; } }
-          @keyframes dashboard-card-enter { from { opacity:0;transform:translateY(8px); } to { opacity:1;transform:translateY(0); } }
-          @media(max-width:900px) { .dashboard-live-page .metrics-grid { grid-template-columns:repeat(2,minmax(0,1fr)); } }
-          @media(max-width:640px) { .dashboard-live-page .dashboard-heading { align-items:flex-start; } .dashboard-live-page .dashboard-live-controls { flex-wrap:wrap;justify-content:flex-end; } .dashboard-live-page .dashboard-charts { grid-template-columns:1fr; } .dashboard-live-page .dashboard-chart-card-wide { grid-column:auto; } }
+          @media(max-width:640px) { .dashboard-live-page .dashboard-charts { grid-template-columns:1fr; } .dashboard-live-page .dashboard-chart-card-wide { grid-column:auto; } }
           @media(prefers-reduced-motion:reduce) { .dashboard-live-page *, .dashboard-live-page *::before { animation:none!important;transition:none!important;filter:none!important; } }
         </style>
         <div class="dashboard-live-page">
-        <div class="dashboard-heading">
-        <div>
-          <h2 style="margin: 0; color: var(--text); font-size: 20px;">Dashboard</h2>
-          <p style="margin: 3px 0 0 0; color: var(--text-muted); font-size: 13px;">Live business overview</p>
-        </div>
-        <div class="dashboard-live-controls">
-          <button type="button" class="btn-refresh" title="Refresh dashboard data">Refresh</button>
-          <span class="live-indicator" role="status" aria-live="polite">Live · waiting for update</span>
-        </div>
-      </div>
-
-      <!-- KPI cards: Active / New / Deactive / Total Users -->
-      <div class="metrics-grid" style="--gap: 12px;">
-        <a class="metric-card kpi-card" href="#" style="--card-index:0;text-decoration:none;color:inherit;">
-          <div class="kpi-wrap">
-            <div class="kpi-icon" style="background: var(--accent-soft); color: var(--accent);">User</div>
-            <div class="kpi-info">
-              <h3 style="margin:0 0 6px 0; color: var(--text2); font-size: 12px; text-transform: uppercase; letter-spacing: .4px;">Active Users</h3>
-              <div class="kpi-val" id="kpi-active">0</div>
-              <div class="kpi-sub" style="color: var(--text-muted); font-size: 11px;">status = Active</div>
-            </div>
-          </div>
-        </a>
-        <a class="metric-card kpi-card" href="#" style="--card-index:1;text-decoration:none;color:inherit;">
-          <div class="kpi-wrap">
-            <div class="kpi-icon" style="background: var(--primary-soft); color: var(--primary);">New</div>
-            <div class="kpi-info">
-              <h3 style="margin:0 0 6px 0; color: var(--text2); font-size: 12px; text-transform: uppercase; letter-spacing: .4px;">New Users</h3>
-              <div class="kpi-val" id="kpi-new">0</div>
-              <div class="kpi-sub" style="color: var(--text-muted); font-size: 11px;">balance > 0</div>
-            </div>
-          </div>
-        </a>
-        <a class="metric-card kpi-card" href="#" style="--card-index:2;text-decoration:none;color:inherit;">
-          <div class="kpi-wrap">
-            <div class="kpi-icon" style="background: var(--warning-soft); color: var(--warning);">Deactive</div>
-            <div class="kpi-info">
-              <h3 style="margin:0 0 6px 0; color: var(--text2); font-size: 12px; text-transform: uppercase; letter-spacing: .4px;">Deactive Users</h3>
-              <div class="kpi-val" id="kpi-deactive">0</div>
-              <div class="kpi-sub" style="color: var(--text-muted); font-size: 11px;">status = Deactive</div>
-            </div>
-          </div>
-        </a>
-        <a class="metric-card kpi-card" href="#" style="--card-index:3;text-decoration:none;color:inherit;">
-          <div class="kpi-wrap">
-            <div class="kpi-icon" style="background: var(--surface); color: var(--text);">Total</div>
-            <div class="kpi-info">
-              <h3 style="margin:0 0 6px 0; color: var(--text2); font-size: 12px; text-transform: uppercase; letter-spacing: .4px;">Total Users</h3>
-              <div class="kpi-val" id="kpi-total">0</div>
-              <div class="kpi-sub" style="color: var(--text-muted); font-size: 11px;">all members</div>
-            </div>
-          </div>
-        </a>
-      </div>
-
-      <!-- SVG Rings + Bars for KPI cards -->
-      <div class="kpi-svg-container" style="display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; margin-top: 14px;">
-        <div class="svg-ring" data-kpi="active" style="--target: 0; --color: var(--accent);"><circle cx="40" cy="40" r="32" stroke="var(--color)" stroke-width="8" fill="none" class="svg-ring-circle"/></div>
-        <div class="svg-ring" data-kpi="new" style="--target: 0; --color: var(--primary);"><circle cx="40" cy="40" r="32" stroke="var(--color)" stroke-width="8" fill="none" class="svg-ring-circle"/></div>
-        <div class="svg-ring" data-kpi="deactive" style="--target: 0; --color: var(--warning);"><circle cx="40" cy="40" r="32" stroke="var(--color)" stroke-width="8" fill="none" class="svg-ring-circle"/></div>
-        <div class="svg-ring" data-kpi="total" style="--target: 0; --color: var(--text);"><circle cx="40" cy="40" r="32" stroke="var(--color)" stroke-width="8" fill="none" class="svg-ring-circle"/></div>
-      </div>
-
-      <!-- Charts row -->
       <div class="dashboard-charts">
         <div class="panel dashboard-chart-card">
           <div class="dashboard-chart-title">Expense Trend</div>
@@ -3301,7 +3290,6 @@ def dashboard():
                 </div>'''''
             content_area = '''''
                 <div style="padding: 24px; background: var(--background); color: var(--text); min-height: 400px;">
-                  <h2 style="margin-top: 0; color: var(--text); font-size: 24px;">AI Slide Library</h2>
                   <div style="background: var(--surface); border-radius: 8px; padding: 16px; margin: 24px 0; border-left: 4px solid var(--accent);">
                     <div style="font-size: 14px; color: var(--muted);">Recent Slides</div>
                     {slide_data}
@@ -3495,47 +3483,11 @@ def dashboard():
         </script>
         """
 
-        add_req_btn_html = '''<a href="/dashboard?tab=requisitions&show_add_req=1" style="background: #2563EB; color: white; padding: 8px 16px; border-radius: 6px; text-decoration: none; font-size: 14px; font-weight: bold; display: inline-flex; align-items: center; gap: 6px;">+ Add New Requisition</a>'''
         req_bulk_btn = ''
         req_select_all_header = '<th style="width: 30px; text-align: center;"></th>'
         if perm('requisitions', 'delete'):
             req_bulk_btn = '<button type="button" id="bulkDeleteReqBtn" onclick="submitBulkDelete(\'bulkDeleteReqForm\', \'requisition\', \'req-checkbox\')" style="display: none; background: #dc2626; color: white; padding: 8px 16px; border: none; border-radius: 6px; font-weight: bold; cursor: pointer;">Delete Selected</button>'
             req_select_all_header = '<th style="width: 30px; text-align: center;"><input type="checkbox" id="selectAllReq" onclick="toggleSelectAll(this, \'req-checkbox\', \'bulkDeleteReqBtn\')"></th>'
-
-        # Office Requisition: "Total Cost Balance" + "Total Balance" (= money available in the fund). HR only.
-        _hr_cards_r = ''
-        if is_hr():
-            _fc = sqlite3.connect(DB_NAME)
-            _fund_bal = fund_balance(_fc)
-            _fc.close()
-            _fund_col = '#10b981' if _fund_bal >= 0 else '#dc2626'
-            _tb_link = perm('fund', 'view')
-            _hr_cards_r = (
-                '<div class="metric-card"><div class="metric-icon" style="background: #fee2e2; color: #dc2626;">💰</div>'
-                '<div class="metric-info"><h3>Total Cost Balance</h3><div class="val" style="color: #dc2626;">৳' + str(total_balance) + '</div></div></div>'
-                + ('<a class="metric-card" href="/dashboard?tab=settings&section=fund" title="Open Fund Management">' if _tb_link else '<div class="metric-card">')
-                + '<div class="metric-icon" style="background: #dcfce7; color: #10b981;">🏦</div>'
-                '<div class="metric-info"><h3>Total Balance</h3><div class="val" style="color: ' + _fund_col + ';">৳' + str(_fund_bal) + '</div></div>'
-                + ('</a>' if _tb_link else '</div>'))
-        req_metrics_cards_html = f'''
-        <div class="metrics-grid">
-            <div class="metric-card">
-                <div class="metric-icon" style="background: #eff6ff; color: #2563EB;">📋</div>
-                <div class="metric-info">
-                    <h3>Total Requisitions</h3>
-                    <div class="val">{total_requisitions}</div>
-                </div>
-            </div>
-            <div class="metric-card">
-                <div class="metric-icon" style="background: #dcfce7; color: #10b981;">✅</div>
-                <div class="metric-info">
-                    <h3>Active Requisitions</h3>
-                    <div class="val">{approved_requisitions}</div>
-                </div>
-            </div>
-            {_hr_cards_r}
-        </div>
-        '''
 
         content_area = '''
         <div class="d3-toolbar">
@@ -3563,11 +3515,8 @@ def dashboard():
                 </form>
             </div>
         </div>
-                ''' + add_req_btn_html + '''
             </div>
         </div>
-
-        ''' + req_metrics_cards_html + '''
 
         <div class="panel">
             <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px;">
@@ -3656,12 +3605,7 @@ def dashboard():
             .user-menu .reject-user-action{{color:#b91c1c}}
             @media(max-width:700px){{.users-grid{{grid-template-columns:1fr}}.users-card{{padding:12px}}}}
             </style>
-            <div class="users-toolbar">{'<button type="button" class="add-user-btn" onclick="openUserModal()">＋ Add New User</button>' if perm('users', 'add') else ''}</div>
             <div class="users-card">
-              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px">
-                <div><h2 style="margin:0;color:#1e293b;font-size:20px">👤 User Management</h2><p style="margin:4px 0 0;color:#64748b;font-size:13px">Accounts and approval status</p></div>
-                <b style="font-size:12px;color:#64748b">{len(user_rows)} user(s)</b>
-              </div>
               <div style="overflow-x:auto"><table class="users-table">
                 <thead><tr><th>Name</th><th>User ID</th><th>Email</th><th>Role</th><th>Status</th><th>Created</th><th>Options</th></tr></thead>
                 <tbody>{rows_html}</tbody>
@@ -3988,28 +3932,221 @@ def dashboard():
         if key=='activity': extra='<a href="/settings/export-logs">Export activity logs</a>' + (' | <a href="/settings/clear-logs" onclick="return confirm(\'Clear logs?\')">Clear activity logs</a>' if is_hr() else '')
         content_area='<style>.settings-form{background:var(--t-surface);border:1px solid var(--t-border);border-radius:10px;padding:26px;max-width:900px;box-shadow:0 1px 3px rgba(0,0,0,.2);color:var(--t-text)}.settings-form h3{margin:0 0 22px;color:var(--t-accent);font-size:20px}.setting-field{margin-bottom:18px}.setting-field>label{display:block;font-size:13px;font-weight:600;margin-bottom:7px;color:var(--t-text2)}.setting-field input:not([type=checkbox]),.setting-field textarea{width:100%%;padding:11px 12px;border:1px solid var(--t-inborder);border-radius:7px;background:var(--t-surface2);color:var(--t-text)}.setting-field input[type=checkbox]{accent-color:var(--t-accent)}@media(max-width:800px){.settings-form{padding:18px}}</style><div class="settings-form"><h3>%s</h3><form method="POST" action="/save_settings?section=%s">%s<button type="submit">Save Changes</button></form></div>' % (esc(section[1]), section[0], fields)
 
-    # ---- 3D page chrome: hero banner + theme-aware wrapper for Members / User Profile / Settings / Reports / Access ----
-    _D3_HERO = {
-        'employees': ('', '', '', 'Members', None),
-        'requisitions': ('', 'Office Requisition', '', '', None),
-        'users': ('', 'User Profile', '', 'Accounts', None),
-        'reports': ('', 'Reports', '', 'Print ready', None),
-        'settings': ('', 'Settings', '', 'System', None),
+    # Shared header and status strip for the primary navigation sections.
+    section_meta = {
+        'overview': ('📊', 'Dashboard'),
+        'employees': ('👥', 'All Members List'),
+        'requisitions': ('📋', 'Office Requisition'),
+        'users': ('👤', 'Users'),
+        'ai_slide': ('🤖', 'AI Slide'),
+        'settings': ('⚙️', 'Settings'),
+        'reports': ('📑', 'Report'),
     }
-    if tab in ('employees', 'requisitions', 'users', 'reports', 'settings', 'access'):
-        _fund_view = tab == 'settings' and (request.args.get('section') == 'fund' or not perm('settings', 'view')) and perm('fund', 'view')
-        _blocked = ('Access denied' in content_area[:400]) and tab != 'access'
-        if tab in _D3_HERO and not _fund_view and not _blocked:
-            icon, title, desc, section, toolbar_label = _D3_HERO[tab]
-            if tab == 'employees':
-                toolbar_html = ''
-                if perm('members', 'add'):
-                    toolbar_html = '<a id="addMemberBannerButton" href="/dashboard?tab=employees&show_add_member=1"><span aria-hidden="true">+</span> Add Member</a>'
+    if tab in section_meta:
+        _blocked = 'Access denied' in content_area[:400]
+        _fund_view = tab == 'settings' and (
+            request.args.get('section') == 'fund' or not perm('settings', 'view'))
+        if not _blocked:
+            _section_icon, _section_title = section_meta[tab]
+            _section_action = ''
+            if tab == 'overview':
+                _section_action = (
+                    '<button type="button" class="section-header-action is-primary btn-refresh" '
+                    'title="Refresh dashboard data">↻ Refresh</button>'
+                    '<span class="live-indicator" role="status" aria-live="polite">Live · waiting for update</span>'
+                )
+                _section_kpis = [
+                    ('Active users', active_users, '●', 'approved', 'kpi-active'),
+                    ('New users', new_users, '✦', 'primary', 'kpi-new'),
+                    ('Deactive users', deactive_users, '○', 'rejected', 'kpi-deactive'),
+                    ('Total users', total_employees, '◎', 'pending', 'kpi-total'),
+                ]
+            elif tab == 'employees':
+                _section_action = (
+                    '<a id="addMemberBannerButton" class="section-header-action is-primary" '
+                    'href="/dashboard?tab=employees&show_add_member=1">＋ Add Member</a>'
+                    if perm('members', 'add') else ''
+                )
+                _member_active_count = sum(
+                    1 for employee in employees
+                    if str(employee['status'] or '').strip().casefold() == 'active')
+                _member_new_count = sum(
+                    1 for employee in employees if int(employee['balance'] or 0) > 0)
+                _section_kpis = [
+                    ('Members', len(employees), '👥', 'primary', ''),
+                    ('Active', _member_active_count, '●', 'approved', ''),
+                    ('Deactive', len(employees) - _member_active_count, '○', 'rejected', ''),
+                    ('New / positive balance', _member_new_count, '✦', 'pending', ''),
+                ]
+            elif tab == 'requisitions':
+                _req_status_counts = {
+                    str(req['status'] or '').strip().casefold(): 0 for req in requisitions}
+                for req in requisitions:
+                    _status_key = str(req['status'] or '').strip().casefold()
+                    _req_status_counts[_status_key] = _req_status_counts.get(_status_key, 0) + 1
+                _section_action = (
+                    '<a class="section-header-action is-primary" '
+                    'href="/dashboard?tab=requisitions&show_add_req=1">＋ New Requisition</a>'
+                    if perm('requisitions', 'add') else ''
+                )
+                _section_kpis = [
+                    ('Requisitions', len(requisitions), '📋', 'primary', ''),
+                    ('Approved', _req_status_counts.get('approved', 0), '✓', 'approved', ''),
+                    ('Pending', _req_status_counts.get('pending', 0), '◷', 'pending', ''),
+                    ('Rejected', _req_status_counts.get('rejected', 0), '×', 'rejected', ''),
+                ]
+            elif tab == 'users':
+                _user_status_counts = {}
+                for user_row in user_rows:
+                    _user_status = str(user_row['status'] or '').strip().casefold()
+                    _user_status_counts[_user_status] = _user_status_counts.get(_user_status, 0) + 1
+                _section_action = (
+                    '<button type="button" class="section-header-action is-primary" '
+                    'onclick="openUserModal()">＋ Add New User</button>'
+                    if perm('users', 'add') else ''
+                )
+                _active_user_count = _user_status_counts.get('active', 0)
+                _pending_user_count = _user_status_counts.get('pending', 0)
+                _section_kpis = [
+                    ('User accounts', len(user_rows), '👤', 'primary', ''),
+                    ('Active', _active_user_count, '●', 'approved', ''),
+                    ('Pending', _pending_user_count, '◷', 'pending', ''),
+                    ('Inactive / other', len(user_rows) - _active_user_count - _pending_user_count, '○', 'rejected', ''),
+                ]
+            elif tab == 'ai_slide':
+                _slide_store = slide_load()
+                _slide_store = _slide_store if isinstance(_slide_store, dict) else {}
+                _slide_history = _slide_store.get('h', {})
+                _slide_counters = _slide_store.get('c', {})
+                _visible_owners = None if is_hr() or is_owner() else {
+                    str(session.get('user_id') or session.get('username') or '')}
+                _today = bd_now().date()
+                _saved_decks = 0
+                _recent_decks = 0
+                _slide_owners = set()
+                if isinstance(_slide_history, dict):
+                    for _history_key, _history_entries in _slide_history.items():
+                        _owner = str(_history_key)[len('slide:hist:'):] if str(_history_key).startswith('slide:hist:') else ''
+                        if not _owner or not isinstance(_history_entries, dict):
+                            continue
+                        if _visible_owners is not None and _owner not in _visible_owners:
+                            continue
+                        for _raw_deck in _history_entries.values():
+                            if not isinstance(_raw_deck, str):
+                                continue
+                            try:
+                                _deck = json.loads(_raw_deck)
+                                if not isinstance(_deck, dict):
+                                    continue
+                                _created_ts = int(_deck.get('created') or _deck.get('updated') or 0)
+                                _created_day = _DT.fromtimestamp(_created_ts).date() if _created_ts else None
+                            except (ValueError, TypeError, OverflowError, OSError):
+                                continue
+                            _saved_decks += 1
+                            _slide_owners.add(_owner)
+                            if _created_day and (_today - _TD(days=6)) <= _created_day <= _today:
+                                _recent_decks += 1
+                _generated_today = 0
+                if isinstance(_slide_counters, dict):
+                    for _counter_key, _count in _slide_counters.items():
+                        _parts = str(_counter_key).split(':')
+                        if len(_parts) != 5 or _parts[:3] != ['slide', 'use', 'deck']:
+                            continue
+                        if _visible_owners is not None and _parts[3] not in _visible_owners:
+                            continue
+                        if _parts[4] == _today.isoformat() and str(_count or '0').isdigit():
+                            _generated_today += int(_count or 0)
+                _section_kpis = [
+                    ('Saved decks', _saved_decks, '▣', 'primary', ''),
+                    ('Generated today', _generated_today, '✦', 'approved', ''),
+                    ('Recent 7 days', _recent_decks, '◷', 'pending', ''),
+                    ('Deck owners', len(_slide_owners), '👤', 'rejected', ''),
+                ]
+            elif tab == 'settings' and _fund_view:
+                _fund_summary = (0, 0, 0, 0)
+                _fund_conn = None
+                try:
+                    _fund_conn = sqlite3.connect(DB_NAME, timeout=3)
+                    _fund_conn.execute('PRAGMA query_only=ON')
+                    _fund_summary = _fund_conn.execute(
+                        "SELECT COUNT(*), "
+                        "COALESCE(SUM(CASE WHEN kind='in' THEN 1 ELSE 0 END),0), "
+                        "COALESCE(SUM(CASE WHEN kind='out' THEN 1 ELSE 0 END),0), "
+                        "COALESCE(SUM(CASE WHEN kind='in' THEN amount ELSE -amount END),0) "
+                        "FROM fund_ledger"
+                    ).fetchone()
+                except sqlite3.Error:
+                    app.logger.exception('Could not compute Fund Management page KPIs')
+                finally:
+                    if _fund_conn is not None:
+                        _fund_conn.close()
+                _section_kpis = [
+                    ('Fund entries', _fund_summary[0], '▤', 'primary', ''),
+                    ('Incoming', _fund_summary[1], '↓', 'approved', ''),
+                    ('Outgoing', _fund_summary[2], '↑', 'pending', ''),
+                    ('Available balance', _fund_summary[3], '৳', 'rejected', ''),
+                ]
+            elif tab == 'settings':
+                _settings_values = load_settings()
+                _operators = _settings_values.get('active_operators', [])
+                if isinstance(_operators, str):
+                    _operators = [item.strip() for item in _operators.split(',') if item.strip()]
+                if not isinstance(_operators, (list, tuple, set)):
+                    _operators = []
+                _section_kpis = [
+                    ('Configuration items', len(_settings_values), '⚙️', 'primary', ''),
+                    ('Active operators', len(_operators), '◉', 'approved', ''),
+                    ('Recent activity', len(logs), '◷', 'pending', ''),
+                    ('Available themes', len(THEMES), '◈', 'rejected', ''),
+                ]
             else:
-                toolbar_html = ''
-                if toolbar_label:
-                    toolbar_html = '<div class="d3-toolbar" style="margin-bottom:4px;">' + f'<button type="button" class="btn-small" style="margin-bottom:4px">{toolbar_label}</button>' + '</div>'
-            content_area = d3_hero(icon, title, desc, badge='', dot=False, toolbar=toolbar_html) + content_area
+                _report_sections = report_data.get('sections', []) if isinstance(report_data, dict) else []
+                _shown_report_sections = [
+                    section for section in _report_sections
+                    if report_data.get('report_type') == 'all' or section.get('key') == report_data.get('report_type')
+                ]
+                if report_data.get('report_type') == 'all':
+                    _report_counts = {}
+                    for _report_section in _shown_report_sections:
+                        _section_key = _report_section.get('key')
+                        _section_rows = sum(
+                            len(table.get('rows', [])) for table in _report_section.get('tables', []))
+                        if _section_key in ('members', 'requisitions', 'users'):
+                            _report_counts[_section_key] = _section_rows
+                    _section_kpis = [
+                        ('Members in period', _report_counts.get('members', 0), '👥', 'primary', ''),
+                        ('Requisitions in period', _report_counts.get('requisitions', 0), '📋', 'approved', ''),
+                        ('Users in period', _report_counts.get('users', 0), '👤', 'pending', ''),
+                        ('Report sections', len(_shown_report_sections), '▤', 'rejected', ''),
+                    ]
+                else:
+                    _selected_section = _shown_report_sections[0] if _shown_report_sections else {}
+                    _tone_icons = [('primary', '▤'), ('approved', '✓'), ('pending', '◷'), ('rejected', '○')]
+                    _section_kpis = [
+                        (str(kpi[0]), kpi[1], _tone_icons[index % len(_tone_icons)][1],
+                         _tone_icons[index % len(_tone_icons)][0], '')
+                        for index, kpi in enumerate(_selected_section.get('kpis', [])[:4])
+                    ]
+                    _table_rows = sum(
+                        len(table.get('rows', [])) for table in _selected_section.get('tables', []))
+                    if len(_section_kpis) < 4:
+                        _section_kpis.append(('Rows listed', _table_rows, '▤', 'primary', ''))
+                    if len(_section_kpis) < 4:
+                        _range_start = _DT.strptime(report_data['start_date'], '%Y-%m-%d').date()
+                        _range_end = _DT.strptime(report_data['end_date'], '%Y-%m-%d').date()
+                        _section_kpis.append(('Period days', max(0, (_range_end - _range_start).days + 1), '◷', 'pending', ''))
+                    if len(_section_kpis) < 4:
+                        _section_kpis.append(('Tables', len(_selected_section.get('tables', [])), '▤', 'rejected', ''))
+                    if len(_section_kpis) < 4:
+                        _section_kpis.append((
+                            'Columns', sum(len(table.get('headers', []))
+                                           for table in _selected_section.get('tables', [])),
+                            '▦', 'primary', ''))
+            _page_header = _section_header_html(_section_icon, _section_title, _section_action)
+            _page_kpis = _section_kpis_html(_section_kpis)
+            content_area = _page_header + _page_kpis + content_area
+
+    if tab in ('employees', 'requisitions', 'users', 'reports', 'settings', 'access'):
         content_area = '<div class="d3-page d3-p-' + tab + '">' + content_area + '</div>'
 
     # ---- Sidebar: Users (opens two animated items) and Settings (+ Fund Management) ----
@@ -6247,10 +6384,10 @@ REPORT_DASHBOARD_TEMPLATE = r'''<style>
 .report-kpi span{color:var(--t-muted);font-size:11px}
 .report-table-wrap{overflow:auto}
 .report-table{border-collapse:collapse;width:100%;min-width:560px;margin:0}
-.report-table thead tr{background:linear-gradient(90deg,var(--t-head),color-mix(in srgb,var(--t-head) 76%,var(--t-accent)),var(--t-head))}
+.report-table thead tr{background:var(--t-surface2)}
 .report-table th,.report-table td{padding:9px 10px;border-bottom:1px solid var(--t-border);color:var(--t-text);text-align:left;font-size:12.5px}
 .report-table th{color:#fff;background:transparent;font-size:11px;text-transform:uppercase;letter-spacing:.04em}
-.report-table tbody tr:nth-child(even){background:color-mix(in srgb,var(--t-surface2) 72%,transparent)}
+.report-table tbody tr:nth-child(even){background:transparent}
 .report-table .report-print-link{color:var(--t-accent);font-weight:700}
 .report-note,.report-empty{margin:10px 0 0;color:var(--t-muted);font-size:12px}
 .report-alert{padding:10px 12px;margin-bottom:10px;border-radius:8px;background:var(--t-soft);color:var(--t-text2)}
@@ -6258,7 +6395,7 @@ REPORT_DASHBOARD_TEMPLATE = r'''<style>
 .report-legacy summary{cursor:pointer;color:var(--t-accent);font-weight:700}
 .report-legacy .report-grid{margin-top:14px}
 @media print{
-  .top-header,.sidebar,.d3-hero,.report-filters,.report-legacy{display:none!important}
+  .top-header,.sidebar,.d3-hero,.section-header-bar,.section-kpi-grid,.report-filters,.report-legacy{display:none!important}
   .app-layout{display:block!important;margin:0!important;min-height:0!important}
   .main-content{margin:0!important;padding:0!important;width:100%!important}
   .report-grid{display:block}
