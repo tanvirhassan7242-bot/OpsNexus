@@ -553,6 +553,25 @@ THEME_MOTIONS = {
     'ember': 'themeShimmer', 'moss': 'themeEmeraldWave',
 }
 
+THEME_BACKGROUND_MOTIONS = {
+    'default': 'champagne', 'ocean': 'cyber', 'emerald': 'emerald', 'violet': 'amethyst',
+    'sunset': 'sunset', 'rose': 'sunset', 'midnight': 'cyber', 'charcoal': 'champagne',
+    'forest': 'emerald', 'aurora': 'amethyst', 'indigo': 'cyber', 'teal': 'emerald',
+    'sand': 'champagne', 'slate': 'cyber', 'orchid': 'amethyst', 'obsidian': 'champagne',
+    'deepsea': 'cyber', 'crimson': 'sunset', 'espresso': 'champagne', 'nord': 'cyber',
+    'opsnexus': 'cyber', 'opsdark': 'emerald', 'sky': 'cyber', 'lime': 'emerald',
+    'mint': 'emerald', 'lavender': 'amethyst', 'peach': 'sunset', 'gold': 'champagne',
+    'steel': 'cyber', 'coral': 'sunset', 'graphite': 'cyber', 'plum': 'amethyst',
+    'ink': 'cyber', 'ember': 'sunset', 'moss': 'emerald',
+}
+THEME_BACKGROUND_PALETTES = {
+    'champagne': ['#E5C158', '#F3D98B'],
+    'emerald': ['#10B981', '#34D399'],
+    'cyber': ['#38BDF8', '#0284C7'],
+    'amethyst': ['#A855F7', '#C084FC'],
+    'sunset': ['#F97316', '#EF4444'],
+}
+
 def _inl(props, vals):
     """Attribute selectors that catch inline style="prop:value" (so old hard-coded colours follow the theme)."""
     sels = []
@@ -589,8 +608,8 @@ def _build_theme_css():
         accent = '#E5C158' if k == 'obsidian' else t['accent']
         secondary = '#F3D98B' if k == 'obsidian' else 'color-mix(in srgb,%s 65%%,white)' % accent
         glow = 'color-mix(in srgb,%s 45%%,transparent)' % accent
-        banner = 'linear-gradient(135deg,%s,color-mix(in srgb,%s 40%%,%s) 62%%,color-mix(in srgb,%s 68%%,%s))' % (
-            t['head'], accent, t['head'], accent, t['head'])
+        banner = 'linear-gradient(135deg,color-mix(in srgb,%s 88%%,transparent),color-mix(in srgb,%s 76%%,transparent) 62%%,color-mix(in srgb,%s 82%%,transparent))' % (
+            t['head'], accent, accent)
         out.append(
             'html[data-theme="%s"]{' % k +
             '--t-bg:%s;--t-surface:%s;--t-surface2:%s;--t-border:%s;--t-inborder:%s;' % (
@@ -618,9 +637,10 @@ def _build_theme_css():
         out.append(P + ':is(' + sels + '){' + body + '}')
     # 2) page structure
     out.append(P + 'body{background:var(--t-bg)!important;color:var(--t-text)}')
-    rule('.main-content', 'background:var(--t-bg)!important')
+    rule('.main-content', 'background:transparent!important')
+    rule('.d3-hero,.banner,.page-banner', 'backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px)')
     rule('.top-header,.sidebar,.profile-dropdown,.panel,.metric-card,.users-card,.user-modal,.settings-form,.report-folder,.user-menu,.dropdown-content,.filter-dropdown-box',
-         'background:var(--t-surface)!important;border-color:var(--t-border)!important')
+         'background:color-mix(in srgb,var(--t-surface) 84%,transparent)!important;border-color:var(--t-border)!important;backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px)')
     rule('.report-folder,.users-card,.user-modal,.settings-form', 'color:var(--t-text)!important')
     rule('.settings-drawer', 'background:var(--t-surface2)!important')
     rule('.sidebar a', 'color:var(--t-text2)')
@@ -640,6 +660,8 @@ def _build_theme_css():
     rule('.profile-dropdown a.logout-btn', 'border-top-color:var(--t-border)')
     # 4) tables / forms
     rule('th,.users-table th', 'background:var(--t-surface2)!important;color:var(--t-text2)!important')
+    rule('thead tr', 'background:linear-gradient(90deg,var(--t-head),color-mix(in srgb,var(--t-head) 78%,var(--t-accent)) 50%,var(--t-head))!important')
+    rule('thead th,.users-table th', 'background:transparent!important;color:#fff!important')
     rule('th,td,.users-table th,.users-table td,.user-modal-head', 'border-bottom-color:var(--t-border)!important')
     rule('input:not([type=checkbox]):not([type=radio]):not([type=submit]):not([type=button]):not([type=file]):not(.invalid-field),select,textarea',
          'background:var(--t-input)!important;color:var(--t-text)!important;border-color:var(--t-inborder)')
@@ -733,11 +755,15 @@ html #addMemberBannerButton{
 </style>'''
 
 D3_THEME_MOTION_CSS = '''<style id="d3ThemeMotionCss">
-html .d3-page{--d-acc:var(--accent-primary,var(--t-accent));--d-glow:var(--glow-color);--d-surf:var(--card-surface)}
+html .d3-page{--d-acc:var(--accent-primary,var(--t-accent));--d-glow:var(--glow-color);--d-surf:var(--t-surface)}
 html .d3-page .d3-hero{background:var(--banner-bg)!important;border-color:var(--banner-border)!important}
 html .d3-page .d3-hero::before{animation:var(--theme-motion,themeShimmer) 14s ease-in-out infinite;will-change:transform,opacity}
 html .d3-page .d3-hero::after{background:radial-gradient(circle,var(--glow-color) 0%,transparent 68%)!important;will-change:transform,opacity}
-html .d3-page :is(.d3-card,.panel,.users-card,.settings-form,.metric-card,.report-folder){background:var(--card-surface)!important}
+html .d3-page :is(.d3-card,.panel,.users-card,.settings-form,.metric-card,.report-folder){background:color-mix(in srgb,var(--d-surf) 84%,transparent)!important;backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px)}
+html .d3-page thead tr{background:linear-gradient(90deg,var(--t-head),color-mix(in srgb,var(--t-head) 76%,var(--accent-primary)) 50%,var(--t-head))!important}
+html .d3-page thead th{background:transparent!important;color:#fff!important;box-shadow:none!important}
+html .d3-page tbody td{background:color-mix(in srgb,var(--d-surf) 84%,transparent)!important;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
+html .d3-page .d3-hero{backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px)}
 @keyframes themeShimmer{0%,100%{transform:translate3d(-4%,0,0) skewX(-5deg);opacity:.2}50%{transform:translate3d(4%,0,0) skewX(5deg);opacity:.56}}
 @keyframes themeGridPulse{0%,100%{transform:scale(1);opacity:.18}50%{transform:scale(1.035);opacity:.46}}
 @keyframes themeAuroraDrift{0%,100%{transform:translate3d(-1.5%,1%,0) rotate(-.6deg);opacity:.2}50%{transform:translate3d(1.5%,-1%,0) rotate(.6deg);opacity:.52}}
@@ -745,6 +771,136 @@ html .d3-page :is(.d3-card,.panel,.users-card,.settings-form,.metric-card,.repor
 @keyframes themeNebula{0%,100%{transform:scale(.99) rotate(-.8deg);opacity:.22}50%{transform:scale(1.04) rotate(.8deg);opacity:.56}}
 @media(prefers-reduced-motion:reduce){html .d3-page .d3-hero::before,html .d3-page .d3-hero::after{animation:none!important;will-change:auto}}
 </style>'''
+
+THEME_LIVE_BG_JS = r'''<script>
+(function(){
+  var config = __LIVE_CONFIG__;
+  function init(){
+    if(document.querySelector('.login-body'))return;
+    var canvas=document.getElementById('theme-live-bg');
+    if(!canvas)return;
+    var ctx=canvas.getContext('2d',{alpha:true});
+    if(!ctx)return;
+    var width=0,height=0,dpr=1,motion='',accent='#E5C158',secondary='#F3D98B';
+    var particles=[],frame=0,last=0,reduced=window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    function rgba(hex,alpha){
+      var value=parseInt(hex.slice(1),16);
+      return 'rgba('+((value>>16)&255)+','+((value>>8)&255)+','+(value&255)+','+alpha+')';
+    }
+    function resize(){
+      dpr=Math.min(window.devicePixelRatio||1,1.5);
+      width=window.innerWidth;height=window.innerHeight;
+      canvas.width=Math.round(width*dpr);canvas.height=Math.round(height*dpr);
+      ctx.setTransform(dpr,0,0,dpr,0,0);
+    }
+    function resetParticles(){
+      var count=motion==='amethyst'?88:motion==='emerald'?34:motion==='sunset'?62:68;
+      particles=[];
+      for(var i=0;i<count;i++)particles.push({
+        x:Math.random()*width,y:Math.random()*height,r:.7+Math.random()*1.8,
+        speed:.12+Math.random()*.42,phase:Math.random()*Math.PI*2,
+        drift:(Math.random()-.5)*.24,life:Math.random()
+      });
+    }
+    function applyTheme(){
+      var key=document.documentElement.getAttribute('data-theme')||'default';
+      var next=config.motions[key]||'champagne',colors=config.palettes[next]||config.palettes.champagne;
+      accent=colors[0];secondary=colors[1];
+      if(next!==motion){motion=next;resetParticles();}
+      if(reduced)draw(performance.now());
+    }
+    function draw(timestamp){
+      if(!width||!height)return;
+      var t=timestamp*.001,dt=last?Math.min((timestamp-last)*.06,2):1;
+      last=timestamp;ctx.clearRect(0,0,width,height);
+      if(motion==='champagne'){
+        var sweep=((t*.045)%1.5)-.25;
+        ctx.save();ctx.translate(width*sweep,height*.42);ctx.rotate(-.27);
+        var ribbon=ctx.createLinearGradient(-width*.18,0,width*.18,0);
+        ribbon.addColorStop(0,rgba(accent,0));
+        ribbon.addColorStop(.5,rgba(secondary,.12));
+        ribbon.addColorStop(1,rgba(accent,0));
+        ctx.fillStyle=ribbon;ctx.fillRect(-width*.18,-height,width*.36,height*2);ctx.restore();
+      }else if(motion==='emerald'){
+        for(var w=0;w<4;w++){
+          ctx.beginPath();
+          for(var x=0;x<=width;x+=Math.max(14,width/70)){
+            var y=height*(.35+w*.14)+Math.sin(x*.006+t*.7+w)*22+Math.sin(x*.002-t*.38+w)*20;
+            if(x===0)ctx.moveTo(x,y);else ctx.lineTo(x,y);
+          }
+          ctx.strokeStyle=rgba(accent,.06+w*.018);ctx.lineWidth=1.5;ctx.stroke();
+          for(var node=0;node<3;node++){
+            var nx=((node/3+t*.035+w*.17)%1)*width;
+            var ny=height*(.35+w*.14)+Math.sin(nx*.006+t*.7+w)*22+Math.sin(nx*.002-t*.38+w)*20;
+            ctx.beginPath();ctx.arc(nx,ny,2,0,Math.PI*2);ctx.fillStyle=rgba(secondary,.62);ctx.fill();
+          }
+        }
+      }else if(motion==='cyber'){
+        var horizon=height*.38;
+        ctx.strokeStyle=rgba(accent,.13);ctx.lineWidth=1;
+        for(var v=-9;v<=9;v++){
+          ctx.beginPath();ctx.moveTo(width*.5+v*3,horizon);ctx.lineTo(width*.5+v*width*.09,height*1.08);ctx.stroke();
+        }
+        for(var h=0;h<12;h++){
+          var progress=((h/12+(t*.055)%1)%1),y=horizon+(height-horizon)*progress*progress;
+          ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(width,y);ctx.stroke();
+        }
+      }else if(motion==='amethyst'){
+        var orbs=[[.22,.28,.19,.34],[.76,.36,.15,.27],[.53,.82,.22,.28],[.9,.78,.13,.2]];
+        for(var o=0;o<orbs.length;o++){
+          var orb=orbs[o],ox=width*(orb[0]+Math.sin(t*.16+o)*.035),oy=height*(orb[1]+Math.cos(t*.19+o)*.04);
+          var radius=Math.min(width,height)*orb[2],og=ctx.createRadialGradient(ox,oy,0,ox,oy,radius);
+          og.addColorStop(0,rgba(accent,.13));og.addColorStop(.52,rgba(secondary,.055));og.addColorStop(1,rgba(accent,0));
+          ctx.fillStyle=og;ctx.fillRect(ox-radius,oy-radius,radius*2,radius*2);
+        }
+      }else if(motion==='sunset'){
+        for(var sw=0;sw<4;sw++){
+          ctx.beginPath();
+          for(var sx=0;sx<=width;sx+=Math.max(14,width/70)){
+            var sy=height*(.62+sw*.09)+Math.sin(sx*.004-t*.42+sw)*24+Math.sin(sx*.009+t*.2+sw)*9;
+            if(sx===0)ctx.moveTo(sx,sy);else ctx.lineTo(sx,sy);
+          }
+          ctx.strokeStyle=rgba(sw%2?secondary:accent,.07+sw*.014);ctx.lineWidth=1.4;ctx.stroke();
+        }
+      }
+      for(var p=0;p<particles.length;p++){
+        var q=particles[p];q.phase+=.018*dt;
+        if(motion==='emerald'){
+          q.y-=q.speed*1.2*dt;if(q.y<0)q.y=height;
+          q.x+=q.drift*dt;
+          ctx.fillStyle=rgba(secondary,.12+.16*(.5+.5*Math.sin(q.phase)));
+          ctx.fillRect(q.x,q.y,1,7+q.r*5);
+        }else if(motion==='sunset'){
+          q.y-=q.speed*1.5*dt;q.x+=Math.sin(q.phase)*.45*dt;
+          if(q.y<0){q.y=height+Math.random()*24;q.x=Math.random()*width;}
+          ctx.beginPath();ctx.arc(q.x,q.y,q.r*(.65+.35*Math.sin(q.phase)),0,Math.PI*2);
+          ctx.fillStyle=rgba(accent,.18+.28*(.5+.5*Math.sin(q.phase)));ctx.fill();
+        }else{
+          q.x+=q.drift*dt;q.y+=Math.sin(q.phase)*.12*dt;
+          if(q.x<0)q.x=width;if(q.x>width)q.x=0;
+          ctx.beginPath();ctx.arc(q.x,q.y,q.r*(.55+.45*Math.sin(q.phase)),0,Math.PI*2);
+          ctx.fillStyle=rgba(motion==='amethyst'?secondary:accent,.18+.42*(.5+.5*Math.sin(q.phase)));ctx.fill();
+        }
+      }
+      if(motion==='cyber'){
+        for(var pulse=0;pulse<7;pulse++){
+          var pos=((t*.16+pulse/7)%1),px=width*(.12+(pulse*.127)% .76),py=height*.38+(height*.62)*pos*pos;
+          ctx.beginPath();ctx.arc(px,py,1.4+Math.sin(t*3+pulse)*.6,0,Math.PI*2);
+          ctx.fillStyle=rgba(pulse%2?accent:secondary,.78);ctx.fill();
+        }
+      }
+      if(!reduced&&document.visibilityState==='visible')frame=window.requestAnimationFrame(draw);
+    }
+    function resume(){if(!reduced&&document.visibilityState==='visible'&&!frame)frame=window.requestAnimationFrame(draw);}
+    function pause(){if(frame){window.cancelAnimationFrame(frame);frame=0;}}
+    resize();applyTheme();resume();
+    window.addEventListener('resize',function(){resize();resetParticles();if(reduced)draw(performance.now());},{passive:true});
+    document.addEventListener('visibilitychange',function(){if(document.visibilityState==='hidden')pause();else resume();});
+    new MutationObserver(applyTheme).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
+  }
+  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init,{once:true});else init();
+})();
+</script>'''
 
 def d3_hero(icon, title, desc, badge='', dot=False, toolbar=None):
     """3D hero banner used on top of Members / User Profile / Settings / Reports / Access Control."""
@@ -762,7 +918,11 @@ def build_theme_head(key):
     t = THEMES.get(key, THEMES['default'])
     js = '<script>if(window.Chart){Chart.defaults.color="%s";Chart.defaults.borderColor="%s";}</script>' % (
         t['text2'] if key != 'default' else '#666666', t['border'] if key != 'default' else 'rgba(0,0,0,0.1)')
-    return THEME_CSS + D3_CSS + D3_BRAND_HERO_CSS + D3_THEME_MOTION_CSS + js + D3_JS
+    live_config = json.dumps({
+        'motions': THEME_BACKGROUND_MOTIONS,
+        'palettes': THEME_BACKGROUND_PALETTES,
+    }, separators=(',', ':'))
+    return THEME_CSS + D3_CSS + D3_BRAND_HERO_CSS + D3_THEME_MOTION_CSS + js + D3_JS + THEME_LIVE_BG_JS.replace('__LIVE_CONFIG__', live_config)
 
 def get_user_theme(user_key):
     if not user_key:
@@ -862,6 +1022,8 @@ BASE_TEMPLATE = '''
     <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
     <style>
         * { box-sizing: border-box; }
+        #theme-live-bg { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 0; }
+        body.login-body #theme-live-bg { display: none; }
         body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background-color: #f4f6f9; margin: 0; padding: 0; color: #333; }
         
         /* Top Header */
@@ -905,7 +1067,7 @@ BASE_TEMPLATE = '''
         .profile-dropdown a.logout-btn { color: #dc2626; border-top: 1px solid #e2e8f0; }
 
         /* Layout & Sidebar */
-        .app-layout { display: flex; margin-top: 65px; min-height: calc(100vh - 65px); }
+        .app-layout { display: flex; margin-top: 65px; min-height: calc(100vh - 65px); position: relative; z-index: 1; }
         .sidebar { width: 250px; background: #ffffff; border-right: 1px solid #e2e8f0; padding-top: 10px; position: fixed; height: calc(100vh - 65px); overflow-y: auto; }
         .sidebar a { display: flex; align-items: center; justify-content: space-between; color: #475569; text-decoration: none; padding: 11px 18px; font-size: 14px; border-left: 3px solid transparent; transition: all 0.2s; }
         .sidebar a:hover, .sidebar a.active { background: #f8fafc; color: #3b82f6; border-left-color: #3b82f6; font-weight: 600; }
@@ -1026,6 +1188,7 @@ BASE_TEMPLATE = '''
     {{ theme_head|default('')|safe }}
 </head>
 <body>
+    <canvas id="theme-live-bg" aria-hidden="true"></canvas>
     {{ content | safe }}
     <script>
         function toggleProfileMenu(event) {
