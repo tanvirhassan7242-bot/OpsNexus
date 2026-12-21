@@ -169,6 +169,37 @@ def recycle_add(conn, item_type, item_ref, title, data):
          session.get('name') or '', session.get('role') or '', session.get('user_id') or '',
          session.get('user') or '', now))
 
+
+@app.post('/recycle-bin/permanent-delete/<int:item_id>')
+def recycle_permanent_delete(item_id):
+    if not session.get('logged_in') or (session.get('role') != 'HR' and not is_owner()):
+        return jsonify(error='Only HR or Super Admin can permanently delete recycle-bin items.'), 403
+    expected_token = session.get('_recycle_delete_csrf')
+    supplied_token = request.headers.get('X-CSRF-Token', '')
+    if not expected_token or not secrets.compare_digest(supplied_token, expected_token):
+        return jsonify(error='Security token expired. Refresh the Recycle Bin and try again.'), 403
+
+    conn = sqlite3.connect(DB_NAME)
+    conn.row_factory = sqlite3.Row
+    try:
+        item = conn.execute(
+            "SELECT item_type,item_title FROM recycle_bin WHERE id=?", (item_id,)
+        ).fetchone()
+        if not item:
+            return jsonify(error='Recycle Bin item was not found.'), 404
+        conn.execute("DELETE FROM recycle_bin WHERE id=?", (item_id,))
+        log_act(conn, f"HR permanently deleted {item['item_type']} recycle-bin item #{item_id}: {item['item_title'] or ''}")
+        remaining = conn.execute("SELECT COUNT(*) FROM recycle_bin").fetchone()[0]
+        conn.commit()
+        return jsonify(success=True, item_id=item_id, count=remaining)
+    except sqlite3.Error:
+        conn.rollback()
+        app.logger.exception("Could not permanently delete recycle-bin item %s", item_id)
+        return jsonify(error='Could not permanently delete this item. Please try again.'), 500
+    finally:
+        conn.close()
+
+
 def column_exists(cursor, table, column):
     return any(row[1] == column for row in cursor.execute(f"PRAGMA table_info({table})").fetchall())
 
@@ -3797,9 +3828,13 @@ def dashboard():
             document.addEventListener('keydown',function(e){{if(e.key==='Escape'){{closeUserModal();closeEditUser();}}}});
             </script>'''
     elif tab == 'recycle':
-        if role != 'HR':
-            content_area = '<div class="panel"><h3>Access denied</h3><p>Only HR can open the Recycle Bin.</p></div>'
+        if role != 'HR' and not is_owner():
+            content_area = '<div class="panel"><h3>Access denied</h3><p>Only HR or Super Admin can open the Recycle Bin.</p></div>'
         else:
+            rb_csrf_token = session.get('_recycle_delete_csrf')
+            if not rb_csrf_token:
+                rb_csrf_token = secrets.token_urlsafe(32)
+                session['_recycle_delete_csrf'] = rb_csrf_token
             rb_conn = sqlite3.connect(DB_NAME)
             rb_conn.row_factory = sqlite3.Row
             recycle_ensure(rb_conn)
@@ -3818,62 +3853,96 @@ def dashboard():
                     'by_uid': r_['deleted_by_uid'], 'by_email': r_['deleted_by_email'],
                     'at': r_['deleted_at'], 'data': payload}
                 rb_html += (
-                    '<tr data-type="' + esc(r_['item_type']) + '">'
+                    '<tr data-type="' + esc(r_['item_type']) + '" data-item-id="' + str(r_['id']) + '">'
                     '<td>' + str(r_['id']) + '</td>'
                     '<td><span class="rb-type rb-' + esc(r_['item_type']) + '">' + type_icon.get(r_['item_type'], '🗂️') + ' ' + esc(r_['item_type']) + '</span></td>'
                     '<td><b>' + esc(r_['item_title']) + '</b></td>'
                     '<td>#' + esc(r_['item_ref']) + '</td>'
                     '<td>' + esc(r_['deleted_by_name'] or '-') + '<div class="rb-sub">' + esc(r_['deleted_by_role'] or '') + ' &middot; ID: ' + esc(r_['deleted_by_uid'] or '-') + '</div></td>'
                     '<td>' + esc(r_['deleted_at']) + '</td>'
-                    '<td><button type="button" class="rb-view" data-detail="' + esc(json.dumps(detail, ensure_ascii=False)) + '" onclick="rbOpen(this)">View details</button></td>'
+                    '<td><div class="rb-actions">'
+                    '<button type="button" class="rb-view" data-detail="' + esc(json.dumps(detail, ensure_ascii=False)) + '" onclick="rbOpen(this)">View details</button>'
+                    '<button type="button" class="rb-delete" data-item-id="' + str(r_['id']) + '" data-item-title="' + esc(r_['item_title']) + '" onclick="rbPromptDelete(this)">Delete</button>'
+                    '</div></td>'
                     '</tr>')
             if not rb_html:
-                rb_html = '<tr><td colspan="7" style="text-align:center;padding:30px;color:#64748b">Recycle Bin is empty. Deleted users, members and requisitions will appear here.</td></tr>'
+                rb_html = '<tr class="rb-empty"><td colspan="7">Recycle Bin is empty. Deleted users, members and requisitions will appear here.</td></tr>'
             content_area = """<style>
-            .rb-card{background:#fff;border:1px solid #e2e8f0;border-radius:10px;padding:22px}
-            .rb-table{width:100%;border-collapse:collapse;font-size:13px}
-            .rb-table th,.rb-table td{padding:11px 10px;border-bottom:1px solid #e2e8f0;text-align:left;vertical-align:top}
-            .rb-sub{font-size:11px;color:#64748b;margin-top:2px}
-            .rb-type{display:inline-block;padding:3px 9px;border-radius:20px;font-size:11px;font-weight:700;background:#eff6ff;color:#1d4ed8}
-            .rb-Member{background:#dcfce7;color:#15803d}.rb-Requisition{background:#fef3c7;color:#92400e}
-            .rb-view{padding:6px 12px;font-size:12px}
-            .rb-tools{display:flex;gap:10px;flex-wrap:wrap;margin:14px 0}
-            .rb-tools input,.rb-tools select{padding:8px 10px;border:1px solid #cbd5e1;border-radius:6px;font-size:13px}
-            .rb-back{position:fixed;inset:0;background:rgba(15,23,42,.55);display:none;align-items:center;justify-content:center;z-index:5000;padding:16px}
+            html[data-theme] .rb-page{color:var(--t-text)}
+            html[data-theme] .rb-page .rb-heading h2{color:var(--t-text)!important}
+            html[data-theme] .rb-page .rb-heading p{color:var(--t-muted)!important}
+            html[data-theme] .rb-page .rb-card{background:color-mix(in srgb,var(--t-surface) 78%,transparent)!important;border:1px solid var(--t-border)!important;border-radius:12px;padding:22px;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);color:var(--t-text)}
+            html[data-theme] .rb-page .rb-table{width:100%;border-collapse:collapse;font-size:13px;color:var(--t-text)}
+            html[data-theme] .rb-page .rb-table th,html[data-theme] .rb-page .rb-table td{padding:11px 10px;border-bottom:1px solid var(--t-border)!important;text-align:left;vertical-align:top}
+            html[data-theme] .rb-page .rb-table thead th{background:color-mix(in srgb,var(--t-surface2) 28%,transparent)!important;color:var(--t-text)!important;font-weight:700}
+            html[data-theme] .rb-page .rb-table tbody tr{background:color-mix(in srgb,var(--t-surface) 14%,transparent)!important}
+            html[data-theme] .rb-page .rb-table tbody td{background:transparent!important;color:var(--t-text)!important}
+            html[data-theme] .rb-page .rb-sub{font-size:11px;color:var(--t-muted)!important;margin-top:2px}
+            html[data-theme] .rb-page .rb-count{margin-left:auto;align-self:center;font-size:12px;color:var(--t-text2)}
+            html[data-theme] .rb-page .rb-type{display:inline-block;padding:3px 9px;border-radius:20px;font-size:11px;font-weight:700;background:color-mix(in srgb,var(--t-accent) 15%,transparent);color:var(--t-accent);border:1px solid color-mix(in srgb,var(--t-accent) 26%,transparent)}
+            html[data-theme] .rb-page .rb-Member{background:rgba(16,185,129,.15);color:#6ee7b7;border-color:rgba(16,185,129,.3)}
+            html[data-theme] .rb-page .rb-Requisition{background:rgba(245,158,11,.15);color:#fcd34d;border-color:rgba(245,158,11,.3)}
+            html[data-theme] .rb-page .rb-actions{display:flex;align-items:center;gap:8px;justify-content:flex-end;white-space:nowrap}
+            html[data-theme] .rb-page .rb-view,html[data-theme] .rb-page .rb-delete{display:inline-flex;align-items:center;justify-content:center;padding:6px 12px;border-radius:7px;font-size:12px;font-weight:650;cursor:pointer;box-shadow:none!important}
+            html[data-theme] .rb-page .rb-view{background:var(--t-accent)!important;border:1px solid var(--t-accent)!important;color:var(--t-onaccent)!important}
+            html[data-theme] .rb-page .rb-view:hover{background:var(--t-hover)!important}
+            html[data-theme] .rb-page .rb-delete{background:rgba(239,68,68,.15)!important;border:1px solid rgba(239,68,68,.45)!important;color:#f87171!important}
+            html[data-theme] .rb-page .rb-delete:hover{background:rgba(239,68,68,.28)!important;border-color:rgba(239,68,68,.7)!important}
+            html[data-theme] .rb-page .rb-tools{display:flex;gap:10px;flex-wrap:wrap;margin:14px 0}
+            html[data-theme] .rb-page .rb-tools input,html[data-theme] .rb-page .rb-tools select{padding:8px 10px;border:1px solid var(--t-inborder)!important;border-radius:7px;font-size:13px;background:var(--t-input)!important;color:var(--t-text)!important}
+            html[data-theme] .rb-page .rb-empty td{text-align:center;padding:30px;color:var(--t-muted)!important}
+            html[data-theme] .rb-page .rb-back{position:fixed;inset:0;background:rgba(2,8,7,.76);display:none;align-items:center;justify-content:center;z-index:5000;padding:16px;backdrop-filter:blur(5px)}
             .rb-back.show{display:flex}
-            .rb-modal{background:#fff;border-radius:12px;width:100%;max-width:640px;max-height:88vh;overflow:auto;box-shadow:0 20px 50px rgba(0,0,0,.35)}
-            .rb-mh{display:flex;justify-content:space-between;align-items:center;padding:16px 20px;border-bottom:1px solid #e2e8f0}
-            .rb-mh h3{margin:0;font-size:17px}.rb-x{background:transparent!important;color:#64748b!important;font-size:22px;padding:0 6px}
-            .rb-mb{padding:18px 20px}.rb-sec{font-size:12px;font-weight:700;letter-spacing:.5px;text-transform:uppercase;color:#64748b;margin:16px 0 8px}
-            .rb-kv{width:100%;border-collapse:collapse;font-size:13px}.rb-kv td{padding:8px 6px;border-bottom:1px solid #f1f5f9;vertical-align:top}
-            .rb-kv td:first-child{width:38%;color:#64748b;font-weight:600}
-            .rb-del{background:#fef2f2;border:1px solid #fecaca;border-radius:8px;padding:4px 10px}
+            html[data-theme] .rb-page .rb-modal{background:var(--t-surface)!important;color:var(--t-text)!important;border:1px solid var(--t-border);border-radius:12px;width:100%;max-width:640px;max-height:88vh;overflow:auto;box-shadow:0 20px 50px rgba(0,0,0,.45)}
+            html[data-theme] .rb-page .rb-mh{display:flex;justify-content:space-between;align-items:center;padding:16px 20px;border-bottom:1px solid var(--t-border)}
+            html[data-theme] .rb-page .rb-mh h3{margin:0;font-size:17px;color:var(--t-text)}
+            html[data-theme] .rb-page .rb-x{background:transparent!important;color:var(--t-muted)!important;font-size:22px;padding:0 6px;box-shadow:none}
+            html[data-theme] .rb-page .rb-mb{padding:18px 20px}
+            html[data-theme] .rb-page .rb-sec{font-size:12px;font-weight:700;letter-spacing:.5px;text-transform:uppercase;color:var(--t-muted);margin:16px 0 8px}
+            html[data-theme] .rb-page .rb-kv{width:100%;border-collapse:collapse;font-size:13px;color:var(--t-text)}
+            html[data-theme] .rb-page .rb-kv td{padding:8px 6px;border-bottom:1px solid var(--t-border)!important;vertical-align:top;color:var(--t-text2)!important;background:transparent!important}
+            html[data-theme] .rb-page .rb-kv td:first-child{width:38%;color:var(--t-muted)!important;font-weight:600}
+            html[data-theme] .rb-page .rb-footer{display:flex;justify-content:flex-end;gap:8px;padding:0 20px 18px}
+            html[data-theme] .rb-page .rb-delete-error{padding:0 20px 12px;color:#fca5a5;font-size:13px}
+            html[data-theme] .rb-page #rbDeleteBack{z-index:5010}
+            @media(max-width:700px){html[data-theme] .rb-page .rb-card{padding:14px}html[data-theme] .rb-page .rb-actions{justify-content:flex-start;flex-wrap:wrap}}
             </style>
-            <div style="display:flex;align-items:center;gap:10px;margin-bottom:18px">
+            <div class="rb-page" data-csrf="__RB_CSRF__">
+            <div class="rb-heading" style="display:flex;align-items:center;gap:10px;margin-bottom:18px">
               <span style="font-size:26px">🗑️</span>
-              <div><h2 style="margin:0;color:#1e293b">Recycle Bin</h2>
-              <p style="margin:3px 0 0;color:#64748b;font-size:13px">Everything deleted from the system, with who deleted it. Visible to HR only.</p></div>
+              <div><h2 style="margin:0">Recycle Bin</h2>
+              <p style="margin:3px 0 0;font-size:13px">Everything deleted from the system, with who deleted it. Visible to HR and Super Admin only.</p></div>
             </div>
             <div class="rb-card">
               <div class="rb-tools">
                 <input type="search" id="rbSearch" placeholder="Search name, ID, deleted by..." oninput="rbFilter()" style="min-width:240px">
                 <select id="rbType" onchange="rbFilter()"><option value="">All types</option><option>User</option><option>Member</option><option>Requisition</option></select>
-                <b style="margin-left:auto;align-self:center;font-size:12px;color:#64748b">""" + str(len(rb_rows)) + """ item(s)</b>
+                <b class="rb-count" id="rbCount">__RB_COUNT__ item(s)</b>
               </div>
               <div style="overflow-x:auto"><table class="rb-table">
                 <thead><tr><th>#</th><th>Type</th><th>Deleted item</th><th>Original ID</th><th>Deleted by</th><th>Deleted at</th><th></th></tr></thead>
-                <tbody id="rbBody">""" + rb_html + """</tbody>
+                <tbody id="rbBody">__RB_ROWS__</tbody>
               </table></div>
             </div>
             <div class="rb-back" id="rbBack"><div class="rb-modal">
               <div class="rb-mh"><h3 id="rbTitle">Details</h3><button type="button" class="rb-x" onclick="rbClose()">&times;</button></div>
               <div class="rb-mb" id="rbBodyM"></div>
+              <div class="rb-footer"><button type="button" class="rb-delete" id="rbModalDelete" onclick="rbPromptDelete(this)">Permanent Delete</button></div>
             </div></div>
+            <div class="rb-back" id="rbDeleteBack"><div class="rb-modal" style="max-width:460px">
+              <div class="rb-mh"><h3>Permanent deletion</h3><button type="button" class="rb-x" onclick="rbCloseDelete()">&times;</button></div>
+              <div class="rb-mb"><p id="rbDeletePrompt" style="margin:0;line-height:1.55"></p></div>
+              <div class="rb-delete-error" id="rbDeleteError" role="alert"></div>
+              <div class="rb-footer"><button type="button" class="rb-view" onclick="rbCloseDelete()">Cancel</button><button type="button" class="rb-delete" id="rbDeleteConfirm" onclick="rbDeleteNow()">Permanently Delete</button></div>
+            </div></div>
+            </div>
             <script>
             function rbEsc(v){var d=document.createElement('div');d.textContent=(v===null||v===undefined||v==='')?'-':String(v);return d.innerHTML;}
             function rbLabel(k){return k.replace(/_/g,' ').replace(/\\b\\w/g,function(c){return c.toUpperCase();});}
             function rbOpen(btn){
               var d=JSON.parse(btn.getAttribute('data-detail'));
+              var row=btn.closest('tr'),del=row&&row.querySelector('.rb-delete'),modalDelete=document.getElementById('rbModalDelete');
+              if(del){modalDelete.setAttribute('data-item-id',del.getAttribute('data-item-id'));modalDelete.setAttribute('data-item-title',del.getAttribute('data-item-title'));}
               document.getElementById('rbTitle').textContent=d.type+' deleted: '+d.title;
               var h='<div class="rb-sec">Deleted by</div><table class="rb-kv">'
                 +'<tr><td>Name</td><td>'+rbEsc(d.by_name)+'</td></tr>'
@@ -3889,15 +3958,70 @@ def dashboard():
             }
             function rbClose(){document.getElementById('rbBack').classList.remove('show');}
             document.getElementById('rbBack').addEventListener('click',function(e){if(e.target===this)rbClose();});
-            document.addEventListener('keydown',function(e){if(e.key==='Escape')rbClose();});
+            function rbPromptDelete(btn){
+              var id=btn.getAttribute('data-item-id'),title=btn.getAttribute('data-item-title')||'Recycle Bin item';
+              if(!id)return;
+              window.rbPendingDeleteId=id;
+              document.getElementById('rbDeletePrompt').textContent='Permanently delete "'+title+'" (Recycle Bin entry #'+id+')? This action cannot be undone.';
+              document.getElementById('rbDeleteError').textContent='';
+              document.getElementById('rbDeleteBack').classList.add('show');
+              document.getElementById('rbDeleteConfirm').disabled=false;
+            }
+            function rbCloseDelete(){document.getElementById('rbDeleteBack').classList.remove('show');window.rbPendingDeleteId=null;}
+            document.getElementById('rbDeleteBack').addEventListener('click',function(e){if(e.target===this)rbCloseDelete();});
+            document.addEventListener('keydown',function(e){if(e.key==='Escape'){rbClose();rbCloseDelete();}});
+            function rbSyncCount(count){
+              document.getElementById('rbCount').textContent=count+' item(s)';
+              var link=document.getElementById('recycleBtn');
+              if(!link)return;
+              link.title='Recycle Bin ('+count+')';link.setAttribute('aria-label','Recycle Bin ('+count+')');
+              var badge=link.querySelector('.notif-badge');
+              if(count>0){
+                if(!badge){badge=document.createElement('span');badge.className='notif-badge show';badge.style.background='#64748b';link.appendChild(badge);}
+                badge.textContent=count<100?String(count):'99+';badge.classList.add('show');
+              }else if(badge){badge.remove();}
+            }
+            function rbSetEmptyState(){
+              var body=document.getElementById('rbBody');
+              if(!body.querySelector('tr[data-item-id]')){
+                if(!body.querySelector('.rb-empty')){
+                  var row=document.createElement('tr');row.className='rb-empty';
+                  row.innerHTML='<td colspan="7">Recycle Bin is empty. Deleted users, members and requisitions will appear here.</td>';
+                  body.appendChild(row);
+                }
+              }else{
+                var empty=body.querySelector('.rb-empty');if(empty)empty.remove();
+              }
+            }
+            function rbDeleteNow(){
+              var id=window.rbPendingDeleteId,confirmBtn=document.getElementById('rbDeleteConfirm'),error=document.getElementById('rbDeleteError');
+              if(!id)return;
+              confirmBtn.disabled=true;error.textContent='';
+              fetch('/recycle-bin/permanent-delete/'+encodeURIComponent(id),{
+                method:'POST',credentials:'same-origin',headers:{'X-CSRF-Token':document.querySelector('.rb-page').getAttribute('data-csrf')}
+              }).then(function(response){
+                return response.json().catch(function(){return {};}).then(function(data){return {ok:response.ok,data:data};});
+              }).then(function(result){
+                if(!result.ok||!result.data.success)throw new Error(result.data.error||'The item could not be deleted.');
+                var row=document.querySelector('#rbBody tr[data-item-id="'+id+'"]');if(row)row.remove();
+                rbSyncCount(result.data.count);rbSetEmptyState();rbCloseDelete();rbClose();
+              }).catch(function(err){
+                error.textContent=err.message||'Delete failed. Please try again.';
+                confirmBtn.disabled=false;
+              });
+            }
             function rbFilter(){
               var q=document.getElementById('rbSearch').value.toLowerCase(),t=document.getElementById('rbType').value;
-              document.querySelectorAll('#rbBody tr').forEach(function(tr){
+              document.querySelectorAll('#rbBody tr[data-item-id]').forEach(function(tr){
                 var okT=!t||tr.getAttribute('data-type')===t, okQ=!q||tr.textContent.toLowerCase().indexOf(q)>-1;
                 tr.style.display=(okT&&okQ)?'':'none';
               });
             }
             </script>"""
+            content_area = (content_area
+                .replace('__RB_CSRF__', esc(rb_csrf_token), 1)
+                .replace('__RB_COUNT__', str(len(rb_rows)), 1)
+                .replace('__RB_ROWS__', rb_html, 1))
     elif tab == 'profile':
         role_input_html = f'''
             <input type="text" value="{role_e}" readonly style="background: #f1f5f9; cursor: not-allowed;">
