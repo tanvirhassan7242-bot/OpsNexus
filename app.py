@@ -2510,7 +2510,7 @@ def register():
 
 
 @app.route('/forgot-hr-otp-legacy', methods=['GET', 'POST'])
-def forgot_password():
+def forgot_password_legacy():
     if session.get('logged_in'):
         return redirect(url_for('dashboard'))
     error = ''
@@ -2554,7 +2554,7 @@ def forgot_password():
 
 
 @app.route('/forgot', methods=['GET', 'POST'])
-def forgot_password_email():
+def forgot_password():
     if session.get('logged_in'):
         return redirect(url_for('dashboard'))
     error = ''
