@@ -1192,7 +1192,14 @@ BASE_TEMPLATE = '''
 <html lang="en" data-theme="{{ theme_key|default('obsidian') }}">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <meta name="theme-color" content="#0b1210">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="OpsNexus">
+    <link rel="manifest" href="/manifest.json">
+    <link rel="apple-touch-icon" href="/static/icons/icon-192.png">
     <title>{{ title }}</title>
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
@@ -1360,13 +1367,226 @@ BASE_TEMPLATE = '''
         .swal2-html-container { color: #475569 !important; font-size: 15px !important; }
         .swal2-confirm, .swal2-cancel { border-radius: 8px !important; padding: 10px 26px !important; font-weight: 600 !important; }
         .swal2-container.swal2-backdrop-show { background: rgba(15, 23, 42, 0.55) !important; backdrop-filter: blur(2px); }
+        .mobile-nav-toggle { display: none; }
+        .mobile-nav-backdrop { display: none; }
+        .mobile-version { display: none; }
+        @media (max-width: 768px) {
+            html, body { width: 100%; min-width: 0; overflow-x: hidden; }
+            body { -webkit-text-size-adjust: 100%; }
+            .top-header {
+                top: 0;
+                height: calc(60px + env(safe-area-inset-top));
+                padding: env(safe-area-inset-top) 10px 0;
+                gap: 8px;
+                max-width: 100vw;
+            }
+            .mobile-nav-toggle {
+                display: inline-flex;
+                flex: 0 0 44px;
+                width: 44px;
+                height: 44px;
+                min-height: 44px;
+                align-items: center;
+                justify-content: center;
+                padding: 0;
+                border: 1px solid var(--t-border);
+                border-radius: 10px;
+                background: var(--t-surface2);
+                color: var(--t-text);
+                font-size: 22px;
+                line-height: 1;
+            }
+            .brand-logo-container { min-width: 0; gap: 7px; }
+            .brand-text { overflow: hidden; font-size: 17px; text-overflow: ellipsis; white-space: nowrap; }
+            .top-header > div:last-child { min-width: 0; gap: 7px !important; }
+            .top-header .user-meta { display: none; }
+            .top-header .user-avatar { width: 40px; height: 40px; flex: 0 0 40px; }
+            .notif-bell { width: 42px; height: 42px; min-width: 42px; min-height: 42px; }
+            .notif-badge { min-width: 18px; min-height: 18px; font-size: 10px; }
+            .app-layout {
+                display: block;
+                width: 100%;
+                min-height: calc(100vh - 60px - env(safe-area-inset-top));
+                margin-top: calc(60px + env(safe-area-inset-top));
+            }
+            .sidebar {
+                z-index: 3;
+                display: flex;
+                flex-direction: column;
+                top: calc(60px + env(safe-area-inset-top));
+                left: 0;
+                width: min(84vw, 320px);
+                height: calc(100vh - 60px - env(safe-area-inset-top));
+                height: calc(100dvh - 60px - env(safe-area-inset-top));
+                padding: 8px 0 env(safe-area-inset-bottom);
+                overflow-x: hidden;
+                transform: translateX(-105%);
+                transition: transform .22s ease;
+                box-shadow: 14px 0 36px rgba(0,0,0,.32);
+            }
+            .sidebar.mobile-open { transform: translateX(0); }
+            body.mobile-nav-open { overflow: hidden; }
+            .sidebar a { min-height: 48px; }
+            .settings-drawer-item { min-height: 44px; }
+            .mobile-nav-backdrop {
+                display: block;
+                position: fixed;
+                inset: calc(60px + env(safe-area-inset-top)) 0 0;
+                z-index: 2;
+                background: rgba(0,0,0,.48);
+                opacity: 0;
+                visibility: hidden;
+                transition: opacity .2s ease, visibility .2s ease;
+            }
+            .mobile-nav-backdrop.show { opacity: 1; visibility: visible; }
+            .main-content {
+                width: 100%;
+                min-width: 0;
+                margin-left: 0;
+                padding: 14px 12px calc(72px + env(safe-area-inset-bottom));
+                overflow-x: clip;
+            }
+            .panel, .users-card, .settings-form, .report-folder { max-width: 100%; min-width: 0; padding: 14px; }
+            .section-header-bar { align-items: flex-start; flex-wrap: wrap; gap: 10px; min-height: 0; padding: 12px; }
+            .section-header-main { flex: 1 1 100%; }
+            .section-header-actions { width: 100%; justify-content: flex-start; }
+            .section-header-action { min-height: 44px; }
+            .section-header-title { font-size: 18px; }
+            .section-kpi-grid, .metrics-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; }
+            .section-kpi-card { min-height: 78px; padding: 10px; gap: 8px; }
+            .section-kpi-icon { flex-basis: 32px; width: 32px; height: 32px; }
+            .section-kpi-value, .metric-info .val { font-size: 19px; }
+            .d3-hero { flex-wrap: wrap; gap: 12px; padding: 14px; }
+            .d3-hero .d3-toolbar { width: 100%; margin: 0 !important; }
+            .d3-toolbar a, .d3-toolbar button { min-height: 44px; }
+            .members-table-wrap, .requisition-table-wrap, .rb-table-wrap, .report-table-wrap {
+                width: 100%;
+                max-width: 100%;
+                min-width: 0;
+                overflow-x: auto;
+                overscroll-behavior-x: contain;
+                -webkit-overflow-scrolling: touch;
+                touch-action: pan-x pan-y;
+            }
+            .members-table { min-width: 820px; }
+            .requisition-table-wrap { border-radius: 10px; }
+            .requisition-table { min-width: 800px; }
+            .rb-table { min-width: 820px; }
+            .report-table { min-width: 560px; }
+            .filter-dropdown-box {
+                width: min(360px, calc(100vw - 16px));
+                max-width: calc(100vw - 16px);
+                max-height: calc(100dvh - 16px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+                overflow-y: auto;
+                padding: 12px;
+            }
+            .filter-dropdown-box input, .filter-dropdown-box select { min-height: 44px; font-size: 16px !important; }
+            .dropdown-content { min-width: 180px; max-width: calc(100vw - 16px); }
+            .dropdown-content a, .member-action-portal button { min-height: 44px; }
+            .member-action-trigger { min-width: 44px; min-height: 44px; }
+            .profile-dropdown { position: fixed; top: calc(60px + env(safe-area-inset-top)); right: 8px; left: auto; width: min(300px, calc(100vw - 16px)); max-height: calc(100dvh - 76px); }
+            .rb-back, .member-edit-overlay, #addReqModal, #editReqModal { padding: 12px; }
+            .rb-modal, .member-edit-dialog { width: 100%; max-width: 100%; max-height: calc(100dvh - 24px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); overflow-y: auto; }
+            .swal2-popup { width: calc(100vw - 24px) !important; max-width: 480px !important; padding: 1.2em 1em !important; }
+            button, .btn, .section-header-action, .rb-view, .rb-delete { min-height: 44px; }
+            input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]):not([type="file"]),
+            select, textarea { min-height: 44px; font-size: 16px !important; }
+            .mobile-version {
+                display: block;
+                padding: 10px 12px;
+                border-top: 1px solid var(--t-border);
+                color: var(--t-muted);
+                font-size: 11px;
+                letter-spacing: .03em;
+                text-align: center;
+            }
+            .sidebar .mobile-version {
+                position: sticky;
+                bottom: 0;
+                margin-top: auto;
+                background: color-mix(in srgb,var(--t-surface) 94%,transparent);
+            }
+            .mobile-version.is-floating {
+                position: fixed;
+                right: 12px;
+                bottom: calc(8px + env(safe-area-inset-bottom));
+                z-index: 900;
+                border: 1px solid var(--t-border);
+                border-radius: 999px;
+                background: color-mix(in srgb,var(--t-surface) 88%,transparent);
+                backdrop-filter: blur(8px);
+                -webkit-backdrop-filter: blur(8px);
+            }
+            .login-body { min-height: 100vh; min-height: 100dvh; height: auto; padding: calc(16px + env(safe-area-inset-top)) 0 calc(16px + env(safe-area-inset-bottom)); overflow-y: auto; }
+            .login-card { width: min(100% - 24px, 400px); margin: auto; }
+        }
+        @media (display-mode: standalone) {
+            .mobile-version { display: block; }
+            body { padding-top: env(safe-area-inset-top); padding-bottom: env(safe-area-inset-bottom); }
+        }
+        @media (prefers-reduced-motion: reduce) {
+            .sidebar, .mobile-nav-backdrop { transition: none !important; }
+        }
     </style>
     {{ theme_head|default('')|safe }}
 </head>
 <body>
     <canvas id="theme-live-bg" aria-hidden="true"></canvas>
     {{ content | safe }}
+    <div class="mobile-version" aria-label="App version">Version 1.0.01</div>
     <script>
+        (function() {
+            const layout = document.querySelector('.app-layout');
+            const sidebar = document.querySelector('.sidebar');
+            const version = document.querySelector('.mobile-version');
+            const header = document.querySelector('.top-header');
+            const loginCard = document.querySelector('.login-card');
+            if (sidebar && layout && header) {
+                const toggle = document.createElement('button');
+                toggle.type = 'button';
+                toggle.className = 'mobile-nav-toggle';
+                toggle.id = 'mobileNavToggle';
+                toggle.setAttribute('aria-label', 'Open navigation menu');
+                toggle.setAttribute('aria-expanded', 'false');
+                toggle.textContent = '☰';
+                header.insertBefore(toggle, header.firstChild);
+
+                const backdrop = document.createElement('div');
+                backdrop.className = 'mobile-nav-backdrop';
+                backdrop.setAttribute('aria-hidden', 'true');
+                layout.insertBefore(backdrop, sidebar.nextSibling);
+
+                function closeMobileNav() {
+                    sidebar.classList.remove('mobile-open');
+                    backdrop.classList.remove('show');
+                    toggle.setAttribute('aria-expanded', 'false');
+                    toggle.setAttribute('aria-label', 'Open navigation menu');
+                    document.body.classList.remove('mobile-nav-open');
+                }
+                toggle.addEventListener('click', function() {
+                    const open = sidebar.classList.toggle('mobile-open');
+                    backdrop.classList.toggle('show', open);
+                    toggle.setAttribute('aria-expanded', String(open));
+                    toggle.setAttribute('aria-label', open ? 'Close navigation menu' : 'Open navigation menu');
+                    document.body.classList.toggle('mobile-nav-open', open);
+                });
+                backdrop.addEventListener('click', closeMobileNav);
+                sidebar.querySelectorAll('a').forEach(function(link) {
+                    link.addEventListener('click', closeMobileNav);
+                });
+                document.addEventListener('keydown', function(event) {
+                    if (event.key === 'Escape') closeMobileNav();
+                });
+                window.addEventListener('resize', function() {
+                    if (window.innerWidth > 768) closeMobileNav();
+                });
+                if (version) sidebar.appendChild(version);
+            } else if (version && loginCard) {
+                loginCard.appendChild(version);
+            } else if (version) {
+                version.classList.add('is-floating');
+            }
+        })();
         function toggleProfileMenu(event) {
             if (event) event.stopPropagation();
             const dropdown = document.getElementById('profileDropdown');
@@ -1596,6 +1816,15 @@ BASE_TEMPLATE = '''
       }, true);
     })();
     </script>
+    <script>
+        if ('serviceWorker' in navigator) {
+            window.addEventListener('load', function() {
+                navigator.serviceWorker.register('/sw.js').catch(function(error) {
+                    console.error('OpsNexus service worker registration failed:', error);
+                });
+            });
+        }
+    </script>
 </body>
 </html>
 '''
@@ -1607,6 +1836,26 @@ LOGIN_LOGO_HTML = ('<div class="lg-logo"><svg width="40" height="40" viewBox="0 
     '<path d="M24 8L36 15V33L24 40L12 33V15L24 8Z" stroke="url(#lgGrad)" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>'
     '<circle cx="24" cy="24" r="5" fill="url(#lgGrad)"/><circle cx="24" cy="12" r="3" fill="#2563EB"/><circle cx="34" cy="30" r="3" fill="#06B6D4"/><circle cx="14" cy="30" r="3" fill="#2563EB"/>'
     '<path d="M24 15V19" stroke="url(#lgGrad)" stroke-width="2.5" stroke-linecap="round"/><path d="M28 26.5L32 28.5" stroke="url(#lgGrad)" stroke-width="2.5" stroke-linecap="round"/><path d="M20 26.5L16 28.5" stroke="url(#lgGrad)" stroke-width="2.5" stroke-linecap="round"/></svg></div>')
+
+
+@app.get('/manifest.json')
+def pwa_manifest():
+    return send_file(
+        os.path.join(APP_DIR, 'manifest.json'),
+        mimetype='application/manifest+json',
+        max_age=300,
+    )
+
+
+@app.get('/sw.js')
+def pwa_service_worker():
+    response = send_file(
+        os.path.join(APP_DIR, 'sw.js'),
+        mimetype='application/javascript',
+        max_age=0,
+    )
+    response.headers['Service-Worker-Allowed'] = '/'
+    return response
 
 
 @app.route('/', methods=['GET', 'POST'])
@@ -3919,7 +4168,7 @@ def dashboard():
                 <select id="rbType" onchange="rbFilter()"><option value="">All types</option><option>User</option><option>Member</option><option>Requisition</option></select>
                 <b class="rb-count" id="rbCount">__RB_COUNT__ item(s)</b>
               </div>
-              <div style="overflow-x:auto"><table class="rb-table">
+              <div class="rb-table-wrap" style="overflow-x:auto"><table class="rb-table">
                 <thead><tr><th>#</th><th>Type</th><th>Deleted item</th><th>Original ID</th><th>Deleted by</th><th>Deleted at</th><th></th></tr></thead>
                 <tbody id="rbBody">__RB_ROWS__</tbody>
               </table></div>
@@ -5760,6 +6009,14 @@ def print_member(emp_id):
     <html lang="en">
     <head>
         <meta charset="UTF-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+        <meta name="theme-color" content="#0b1210">
+        <meta name="mobile-web-app-capable" content="yes">
+        <meta name="apple-mobile-web-app-capable" content="yes">
+        <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+        <meta name="apple-mobile-web-app-title" content="OpsNexus">
+        <link rel="manifest" href="/manifest.json">
+        <link rel="apple-touch-icon" href="/static/icons/icon-192.png">
         <title>Print Report - {{ emp['name'] }}</title>
         <style>
             body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; margin: 40px; color: #333; }
@@ -5782,6 +6039,17 @@ def print_member(emp_id):
             table.pad-wrap > thead, table.pad-wrap > tfoot { display: table-header-group; }
             table.pad-wrap > tfoot { display: table-footer-group; }
             table.pad-wrap > tbody > tr > td, table.pad-wrap > thead > tr > td, table.pad-wrap > tfoot > tr > td { border: none; padding: 0; background: transparent; }
+            @media screen and (max-width: 768px) {
+                body { margin: 0; padding: 12px; }
+                .print-container { width: 100%; max-width: 100%; padding: 18px 14px; }
+                .header, .footer { flex-wrap: wrap; gap: 12px; }
+                .header > div, .footer > div { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
+                .company-title { font-size: 19px; }
+                .report-title { font-size: 16px; }
+                .info-table { table-layout: fixed; }
+                .info-table th, .info-table td { padding: 8px; font-size: 14px; overflow-wrap: anywhere; }
+                .signature-line { max-width: 100%; }
+            }
             @media print {
                 body { margin: 0; background: #fff; }
                 .print-container { border: none; padding: 0; }
@@ -5885,6 +6153,14 @@ def print_requisition(req_id):
     <html lang="en">
     <head>
         <meta charset="UTF-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+        <meta name="theme-color" content="#0b1210">
+        <meta name="mobile-web-app-capable" content="yes">
+        <meta name="apple-mobile-web-app-capable" content="yes">
+        <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+        <meta name="apple-mobile-web-app-title" content="OpsNexus">
+        <link rel="manifest" href="/manifest.json">
+        <link rel="apple-touch-icon" href="/static/icons/icon-192.png">
         <title>Requisition Pad - #{{ req['id'] }}</title>
         <style>
             body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; margin: 40px; color: #333; }
@@ -5906,6 +6182,17 @@ def print_requisition(req_id):
             table.pad-wrap > thead, table.pad-wrap > tfoot { display: table-header-group; }
             table.pad-wrap > tfoot { display: table-footer-group; }
             table.pad-wrap > tbody > tr > td, table.pad-wrap > thead > tr > td, table.pad-wrap > tfoot > tr > td { border: none; padding: 0; background: transparent; }
+            @media screen and (max-width: 768px) {
+                body { margin: 0; padding: 12px; }
+                .print-container { width: 100%; max-width: 100%; padding: 18px 14px; }
+                .header, .footer { flex-wrap: wrap; gap: 12px; }
+                .header > div, .footer > div { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
+                .company-title { font-size: 19px; }
+                .report-title { font-size: 16px; }
+                .info-table { table-layout: fixed; }
+                .info-table th, .info-table td { padding: 8px; font-size: 14px; overflow-wrap: anywhere; }
+                .signature-line { max-width: 100%; }
+            }
             @media print {
                 body { margin: 0; background: #fff; }
                 .print-container { border: none; padding: 0; }
@@ -6082,7 +6369,14 @@ MONTH_RE = re.compile(r'^\d{4}-\d{2}$')
 REPORT_PAGE = """
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#0b1210">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="OpsNexus">
+<link rel="manifest" href="/manifest.json">
+<link rel="apple-touch-icon" href="/static/icons/icon-192.png">
 <title>{{ title }} - {{ month_label }}</title>
 <style>
   @page { size: {{ invoice.page_size }} {{ invoice.orientation }}; margin: {{ invoice.margins }}; }
@@ -6770,6 +7064,20 @@ REPORT_DASHBOARD_TEMPLATE = r'''<style>
   .report-table{min-width:0}
 }
 @media(max-width:600px){.report-card{padding:13px}.report-filter-grid{grid-template-columns:1fr 1fr}}
+@media(max-width:768px){
+  .report-page{min-width:0;max-width:100%;overflow-x:clip}
+  .report-filter-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+  .report-actions{display:flex;flex-wrap:wrap;gap:8px}
+  .report-actions button{min-height:44px}
+  .report-table-wrap{max-width:100%;overflow-x:auto;overscroll-behavior-x:contain;-webkit-overflow-scrolling:touch}
+  .report-table{min-width:560px}
+  .report-card{min-width:0}
+  .sheet{padding:18px 14px}
+  .head{flex-wrap:wrap;gap:12px}
+  .sub{text-align:left}
+  .sign{gap:16px}
+  .sign div{width:45%;overflow-wrap:anywhere}
+}
 </style>
 <div class="report-page">
   <div class="report-print-header">
