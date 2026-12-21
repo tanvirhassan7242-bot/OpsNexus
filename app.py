@@ -21,6 +21,9 @@ import csv
 import hashlib
 import hmac
 import time
+import smtplib
+import ssl
+from email.message import EmailMessage
 import requests
 from concurrent.futures import ThreadPoolExecutor
 from functools import lru_cache
@@ -321,6 +324,18 @@ def init_db():
             created_at DATETIME DEFAULT CURRENT_TIMESTAMP
         )
     ''')
+    cursor.execute('''
+        CREATE TABLE IF NOT EXISTS email_codes (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            email TEXT NOT NULL COLLATE NOCASE,
+            code TEXT NOT NULL,
+            purpose TEXT NOT NULL CHECK(purpose IN ('register','reset')),
+            expires_at TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            attempts INTEGER NOT NULL DEFAULT 0
+        )
+    ''')
+    cursor.execute('CREATE INDEX IF NOT EXISTS idx_email_codes_lookup ON email_codes(email,purpose,created_at)')
     # --- who did each activity (per-user activity log), fund ledger, access-control table ---
     for _col in ('actor_key', 'actor_name', 'actor_role'):
         if not column_exists(cursor, 'activity_logs', _col):
@@ -1934,6 +1949,7 @@ def login():
             ''' + LOGIN_LOGO_HTML + '''
             <h2 class="brand-anim" style="color: #1e293b; margin: 0 0 24px; font-size: 28px; letter-spacing: 1px;">OpsNexus</h2>
             ''' + (f'<div class="error">{error}</div>' if error else '') + '''
+            ''' + ('<div class="auth-note" style="margin:0 0 14px;border:1px solid rgba(16,185,129,.28);color:#34d399;background:rgba(16,185,129,.1)">Password updated successfully. You can now sign in.</div>' if request.args.get('recovery') == 'success' else '') + '''
             <form method="POST">
                 <input type="text" name="identifier" placeholder="User ID / Email" required autocomplete="off" value="''' + esc(identifier) + '''" style="margin-bottom: 12px;">
                 <input type="password" name="password" placeholder="Password" required autocomplete="off" style="margin-bottom: 15px;">
@@ -2059,6 +2075,83 @@ def password_ok(pw):
                 and re.search(r'\d', pw) and re.search(r'[^A-Za-z0-9]', pw))
 
 
+def send_verification_email(email, code, purpose):
+    """Deliver a short-lived sign-up or password-reset code through configured email providers."""
+    action = 'verify your OpsNexus account' if purpose == 'register' else 'reset your OpsNexus password'
+    subject = 'Your OpsNexus verification code'
+    text = (
+        'Use this code to %s:\n\n%s\n\n'
+        'This code expires in 5 minutes. If you did not request it, you can ignore this message.'
+    ) % (action, code)
+    message = EmailMessage()
+    message['Subject'] = subject
+    message['To'] = email
+    message.set_content(text)
+    message.add_alternative(
+        '<p>Use this code to %s:</p><p style="font-size:28px;font-weight:700;letter-spacing:6px">%s</p>'
+        '<p>This code expires in 5 minutes. If you did not request it, you can ignore this message.</p>'
+        % (esc(action), code),
+        subtype='html')
+
+    sender = (os.environ.get('SMTP_EMAIL') or os.environ.get('EMAIL_FROM') or '').strip()
+    smtp_password = os.environ.get('SMTP_APP_PASSWORD', '').strip()
+    resend_key = os.environ.get('RESEND_API_KEY', '').strip()
+    brevo_key = os.environ.get('BREVO_API_KEY', '').strip()
+    failures = []
+
+    if sender and smtp_password:
+        message['From'] = sender
+        try:
+            with smtplib.SMTP('smtp.gmail.com', 587, timeout=15) as smtp:
+                smtp.ehlo()
+                smtp.starttls(context=ssl.create_default_context())
+                smtp.ehlo()
+                smtp.login(sender, smtp_password)
+                smtp.send_message(message)
+            return
+        except (smtplib.SMTPException, OSError, ssl.SSLError):
+            app.logger.exception('Gmail SMTP delivery failed for verification email.')
+            failures.append('Gmail SMTP')
+
+    if not sender:
+        if resend_key or brevo_key:
+            raise RuntimeError('Set SMTP_EMAIL or EMAIL_FROM to use the configured email API provider.')
+        raise RuntimeError('Email delivery is not configured.')
+
+    if resend_key:
+        try:
+            response = requests.post(
+                'https://api.resend.com/emails',
+                headers={'Authorization': 'Bearer ' + resend_key, 'Content-Type': 'application/json'},
+                json={'from': sender, 'to': [email], 'subject': subject,
+                      'text': text, 'html': message.get_body(preferencelist=('html',)).get_content()},
+                timeout=12)
+            response.raise_for_status()
+            return
+        except requests.RequestException:
+            app.logger.exception('Resend delivery failed for verification email.')
+            failures.append('Resend')
+
+    if brevo_key:
+        try:
+            response = requests.post(
+                'https://api.brevo.com/v3/smtp/email',
+                headers={'api-key': brevo_key, 'Content-Type': 'application/json'},
+                json={'sender': {'email': sender}, 'to': [{'email': email}],
+                      'subject': subject, 'textContent': text,
+                      'htmlContent': message.get_body(preferencelist=('html',)).get_content()},
+                timeout=12)
+            response.raise_for_status()
+            return
+        except requests.RequestException:
+            app.logger.exception('Brevo delivery failed for verification email.')
+            failures.append('Brevo')
+
+    if failures:
+        raise RuntimeError('Email delivery failed for all configured providers: ' + ', '.join(failures) + '.')
+    raise RuntimeError('Configure SMTP_EMAIL and SMTP_APP_PASSWORD or an email API key.')
+
+
 def _db():
     conn = sqlite3.connect(DB_NAME)
     conn.row_factory = sqlite3.Row
@@ -2104,6 +2197,13 @@ AUTH_CSS = '''<style>
 .auth-field input { width: 100%; padding: 10px 12px; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 14px; box-sizing: border-box; margin: 0; background: #fff; color: #1e293b; }
 .auth-field input:focus { outline: none; border-color: #2563eb; box-shadow: 0 0 0 3px rgba(37,99,235,.15); }
 .auth-field input.otp-input { text-align: center; letter-spacing: 8px; font-size: 22px; font-weight: 700; }
+.email-code-row { display: flex; align-items: stretch; gap: 8px; }
+.email-code-row input { min-width: 0; flex: 1 1 auto; }
+.email-code-button { flex: 0 0 auto; min-height: 44px; margin: 0; padding: 8px 12px; white-space: nowrap; border: 1px solid #cbd5e1; border-radius: 8px; background: #0f172a; color: #f3d98b; font-size: 13px; font-weight: 700; cursor: pointer; }
+.email-code-button:disabled { opacity: .65; cursor: wait; }
+.email-code-feedback { min-height: 17px; margin-top: 5px; font-size: 12px; color: #64748b; }
+.email-code-feedback.success { color: #16a34a; }
+.email-code-feedback.error { color: #dc2626; }
 .pw-wrap { position: relative; }
 .pw-wrap input { padding-right: 58px; }
 .pw-toggle { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); background: none; border: 0; color: #64748b; padding: 4px 8px; font-size: 12px; font-weight: 600; cursor: pointer; }
@@ -2170,6 +2270,56 @@ PW_JS = '''<script>
 })();
 </script>'''
 
+EMAIL_CODE_JS = '''<script>
+(function(){
+  function bind(buttonId,emailId,purpose,feedbackId){
+    var button=document.getElementById(buttonId),email=document.getElementById(emailId),feedback=document.getElementById(feedbackId);
+    if(!button||!email||!feedback)return;
+    var timer=null;
+    function cooldown(seconds){
+      var left=seconds;
+      button.disabled=true;
+      function tick(){
+        feedback.textContent='You can request another code in '+left+'s.';
+        if(left<=0){clearInterval(timer);timer=null;button.disabled=false;button.textContent='Resend Code';feedback.textContent='';return;}
+        left--;
+      }
+      tick();
+      timer=setInterval(tick,1000);
+    }
+    button.addEventListener('click',function(){
+      feedback.className='email-code-feedback';
+      feedback.textContent='Sending verification code...';
+      button.disabled=true;
+      fetch('/auth/email-code',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({email:email.value.trim(),purpose:purpose})})
+      .then(function(response){return response.json().catch(function(){return {};}).then(function(data){return {ok:response.ok,status:response.status,data:data};});})
+      .then(function(result){
+        if(!result.ok){
+          feedback.className='email-code-feedback error';
+          feedback.textContent=result.data.error||'Could not send a code. Please try again.';
+          button.disabled=false;
+          if(result.status===429&&result.data.retry_after)cooldown(result.data.retry_after);
+          return;
+        }
+        feedback.className='email-code-feedback success';
+        feedback.textContent=result.data.message||'Check your inbox for the 6-digit code.';
+        button.textContent='Resend Code';
+        cooldown(60);
+      })
+      .catch(function(error){
+        console.error('Email verification request failed:',error);
+        feedback.className='email-code-feedback error';
+        feedback.textContent='Could not contact the email service. Please try again.';
+        button.disabled=false;
+      });
+    });
+  }
+  bind('sendRegisterCode','registerEmail','register','registerCodeFeedback');
+  bind('sendResetCode','resetEmail','reset','resetCodeFeedback');
+})();
+</script>'''
+
 
 def _pw_field(label, field_id, name):
     return ('<div class="auth-field"><label for="' + field_id + '">' + label + '</label>'
@@ -2197,6 +2347,74 @@ def _auth_dead_end(purpose, message):
     return _auth_page('Verification', 'Code no longer valid', message, inner)
 
 
+@app.post('/auth/email-code')
+def send_auth_email_code():
+    data = request.get_json(silent=True) or request.form
+    purpose = (data.get('purpose') or '').strip().lower()
+    email = (data.get('email') or '').strip().lower()
+    if purpose not in ('register', 'reset'):
+        return jsonify(error='Invalid verification purpose.'), 400
+    if not EMAIL_RE.fullmatch(email) or len(email) > 120:
+        return jsonify(error='Enter a valid email address.'), 400
+    if purpose == 'register' and not email_provider_ok(email):
+        return jsonify(error='Use an email address from a supported provider.'), 400
+
+    conn = _db()
+    try:
+        if purpose == 'register':
+            exists = conn.execute(
+                "SELECT 1 FROM app_users WHERE email=? COLLATE NOCASE", (email,)
+            ).fetchone()
+            if exists or email == ADMIN_IDENTIFIER.lower():
+                return jsonify(error='An account with this email already exists.'), 409
+            account = None
+        else:
+            account = conn.execute(
+                "SELECT id FROM app_users WHERE email=? COLLATE NOCASE AND status='Active'",
+                (email,)).fetchone()
+            if not account or email == ADMIN_IDENTIFIER.lower():
+                return jsonify(success=True, message='If an active account uses that email, a reset code has been sent.')
+
+        recent = conn.execute(
+            "SELECT created_at FROM email_codes WHERE email=? COLLATE NOCASE AND purpose=? "
+            "ORDER BY id DESC LIMIT 1", (email, purpose)).fetchone()
+        if recent:
+            try:
+                created = _DT.strptime(recent['created_at'], TS_FMT)
+                retry_after = 60 - int((_utc_now() - created).total_seconds())
+            except (TypeError, ValueError):
+                retry_after = 0
+            if retry_after > 0:
+                if purpose == 'reset':
+                    return jsonify(success=True, message='If an active account uses that email, a reset code has been sent.')
+                return jsonify(error='Please wait before requesting another code.',
+                               retry_after=retry_after), 429
+
+        code = '%06d' % secrets.randbelow(1000000)
+        now = _utc_now()
+        created_at = now.strftime(TS_FMT)
+        expires_at = (now + _TD(minutes=5)).strftime(TS_FMT)
+        conn.execute("DELETE FROM email_codes WHERE email=? COLLATE NOCASE AND purpose=?",
+                     (email, purpose))
+        cur = conn.execute(
+            "INSERT INTO email_codes (email,code,purpose,expires_at,created_at,attempts) "
+            "VALUES (?,?,?,?,?,0)",
+            (email, generate_password_hash(code), purpose, expires_at, created_at))
+        code_id = cur.lastrowid
+        conn.commit()
+        try:
+            send_verification_email(email, code, purpose)
+        except RuntimeError as exc:
+            conn.execute("DELETE FROM email_codes WHERE id=?", (code_id,))
+            conn.commit()
+            app.logger.error("Verification email could not be delivered: %s", exc)
+            return jsonify(error='Could not send the verification email. Check the email service configuration and try again.'), 503
+
+        return jsonify(success=True, message='A 6-digit code was sent to your email.', expires_in=300)
+    finally:
+        conn.close()
+
+
 @app.route('/register', methods=['GET', 'POST'])
 def register():
     if session.get('logged_in'):
@@ -2207,6 +2425,7 @@ def register():
         full_name = ' '.join(request.form.get('full_name', '').split())
         email = request.form.get('email', '').strip().lower()
         phone_raw = request.form.get('phone', '').strip()
+        entered_code = re.sub(r'\D', '', request.form.get('verification_code', ''))
         password = request.form.get('password', '')
         confirm = request.form.get('confirm_password', '')
         vals = {'full_name': full_name, 'email': email, 'phone': phone_raw}
@@ -2223,44 +2442,74 @@ def register():
             error = PW_RULE_TEXT
         elif password != confirm:
             error = 'Passwords do not match.'
+        elif not re.fullmatch(r'\d{6}', entered_code):
+            error = 'Enter the 6-digit code sent to your email.'
         else:
-            mins = _otp_minutes()
             conn = _db()
             try:
-                _cleanup_auth(conn)
+                conn.execute('BEGIN IMMEDIATE')
                 dup = conn.execute("SELECT 1 FROM app_users WHERE email=? COLLATE NOCASE OR phone=?",
                                    (email, phone)).fetchone()
                 if dup or email == ADMIN_IDENTIFIER.lower():
                     error = 'An account with this email or phone number already exists.'
-                elif _recent_request(conn, 'register', email=email):
-                    error = 'A request was just sent to HR. Please wait a minute before trying again.'
                 else:
-                    conn.execute("UPDATE auth_requests SET status='cancelled', password_hash=NULL "
-                                 "WHERE status='pending' AND purpose='register' AND email=? COLLATE NOCASE", (email,))
-                    token = _new_request(
-                        conn, 'register', 'new_account', 'New account request',
-                        f"{full_name} | {email} | {phone} wants to create a new account.", mins,
-                        full_name=full_name, email=email, phone=phone,
-                        password_hash=generate_password_hash(password))
+                    code_row = conn.execute(
+                        "SELECT id,code,expires_at,attempts FROM email_codes "
+                        "WHERE email=? COLLATE NOCASE AND purpose='register' ORDER BY id DESC LIMIT 1",
+                        (email,)).fetchone()
+                    if not code_row or _is_expired(code_row['expires_at']):
+                        error = 'The verification code is missing or expired. Request a new code.'
+                    elif code_row['attempts'] >= OTP_MAX_ATTEMPTS:
+                        conn.execute("DELETE FROM email_codes WHERE id=?", (code_row['id'],))
+                        error = 'Too many incorrect attempts. Request a new code.'
+                    elif not check_password_hash(code_row['code'], entered_code):
+                        attempts = code_row['attempts'] + 1
+                        conn.execute("UPDATE email_codes SET attempts=? WHERE id=?", (attempts, code_row['id']))
+                        error = 'Incorrect verification code.'
+                    else:
+                        new_id = None
+                        for _ in range(40):
+                            candidate = 'USR-%d' % (1000 + secrets.randbelow(9000))
+                            if not conn.execute(
+                                    "SELECT 1 FROM app_users WHERE user_id=? COLLATE NOCASE",
+                                    (candidate,)).fetchone():
+                                new_id = candidate
+                                break
+                        if not new_id:
+                            error = 'Could not allocate a user ID. Please try again.'
+                        else:
+                            conn.execute(
+                                "INSERT INTO app_users (full_name,user_id,email,password_hash,role,status,phone,approved_by) "
+                                "VALUES (?,?,?,?,'Member','Pending',?,?)",
+                                (full_name, new_id, email, generate_password_hash(password),
+                                 phone, 'Email verification'))
+                            conn.execute("DELETE FROM email_codes WHERE id=?", (code_row['id'],))
+                            log_act(conn, f"New Member account {new_id} registered with verified email and is pending HR approval")
+                            conn.commit()
+                            inner = ('<div class="auth-ok-icon">&#10003;</div>'
+                                     '<div class="auth-id-box">Your User ID<b>' + esc(new_id) + '</b></div>'
+                                     '<div class="auth-note">Your email is verified. HR must approve your account before you can log in.</div>'
+                                     '<a class="auth-submit" href="/">Go to login</a>')
+                            return _auth_page('Account Created', 'Email verified!', 'Your account request was submitted.', inner)
+                if conn.in_transaction:
                     conn.commit()
-                    session['auth_token'] = token
-                    return redirect(url_for('auth_otp'))
             finally:
                 conn.close()
 
-    inner = ('<form method="POST" id="authForm">'
-             '<div class="auth-field"><label>Full name</label><input type="text" name="full_name" value="' + esc(vals['full_name']) + '" required maxlength="100" autocomplete="name"></div>'
-             '<div class="auth-field"><label>Email</label><input type="email" name="email" value="' + esc(vals['email']) + '" required maxlength="120" autocomplete="email" placeholder="name@gmail.com"></div>'
+    inner = ('<form method="POST" id="authForm" autocomplete="on">'
+             '<div class="auth-field"><label for="registerName">Full name</label><input id="registerName" type="text" name="full_name" value="' + esc(vals['full_name']) + '" required maxlength="100" autocomplete="name"></div>'
+             '<div class="auth-field"><label for="registerEmail">Email</label><div class="email-code-row"><input id="registerEmail" type="email" name="email" value="' + esc(vals['email']) + '" required maxlength="120" autocomplete="email" placeholder="name@gmail.com"><button type="button" class="email-code-button" id="sendRegisterCode">Send Code</button></div><div class="email-code-feedback" id="registerCodeFeedback" aria-live="polite"></div></div>'
+             '<div class="auth-field"><label for="registerVerificationCode">Email verification code</label><input id="registerVerificationCode" type="text" name="verification_code" class="otp-input" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" required placeholder="6-digit code" autocomplete="one-time-code"></div>'
              '<div class="auth-field"><label>Mobile number</label><input type="tel" name="phone" value="' + esc(vals['phone']) + '" required placeholder="01XXXXXXXXX" maxlength="16" autocomplete="tel"></div>'
              + _pw_field('Password', 'pw', 'password') + PW_RULES_HTML
              + _pw_field('Confirm password', 'pw2', 'confirm_password') + '<div id="pwMatch" class="pw-match"></div>'
-             '<button type="submit" class="auth-submit">Create account</button></form>'
-             '<div class="auth-note">A verification code will be sent to the HR panel. Ask HR for the code to finish creating your account.</div>'
-             '<div class="auth-links">Already have an account? <a href="/">Login</a></div>' + PW_JS)
+             '<button type="submit" class="auth-submit">Verify email &amp; create account</button></form>'
+             '<div class="auth-note">Your email code expires in 5 minutes. New accounts remain pending until HR approval.</div>'
+             '<div class="auth-links">Already have an account? <a href="/">Login</a></div>' + PW_JS + EMAIL_CODE_JS)
     return _auth_page('Create Account', 'Create account', 'Fill in your details to get started.', inner, error, wide=True)
 
 
-@app.route('/forgot', methods=['GET', 'POST'])
+@app.route('/forgot-hr-otp-legacy', methods=['GET', 'POST'])
 def forgot_password():
     if session.get('logged_in'):
         return redirect(url_for('dashboard'))
@@ -2302,6 +2551,85 @@ def forgot_password():
              '<div class="auth-note">The reset code appears in the HR panel. Contact HR to get the code, then enter it on the next page to set a new password.</div>'
              '<div class="auth-links"><a href="/">&larr; Back to login</a></div>')
     return _auth_page('Forgot Password', 'Forgot password?', 'Enter your User ID or Email to request a reset code.', inner, error)
+
+
+@app.route('/forgot', methods=['GET', 'POST'])
+def forgot_password_email():
+    if session.get('logged_in'):
+        return redirect(url_for('dashboard'))
+    error = ''
+    email = ''
+    if request.method == 'POST':
+        email = request.form.get('email', '').strip().lower()[:120]
+        entered_code = re.sub(r'\D', '', request.form.get('verification_code', ''))
+        password = request.form.get('password', '')
+        confirm = request.form.get('confirm_password', '')
+        if not EMAIL_RE.fullmatch(email):
+            error = 'Enter a valid registered email address.'
+        elif not re.fullmatch(r'\d{6}', entered_code):
+            error = 'Enter the 6-digit reset code sent to your email.'
+        elif not password_ok(password):
+            error = PW_RULE_TEXT
+        elif password != confirm:
+            error = 'Passwords do not match.'
+        else:
+            conn = _db()
+            try:
+                conn.execute('BEGIN IMMEDIATE')
+                acc = conn.execute(
+                    "SELECT id,user_id FROM app_users WHERE email=? COLLATE NOCASE AND status='Active'",
+                    (email,)).fetchone()
+                if not acc or email == ADMIN_IDENTIFIER.lower():
+                    error = 'No active account found with that email.'
+                else:
+                    code_row = conn.execute(
+                        "SELECT id,code,expires_at,attempts FROM email_codes "
+                        "WHERE email=? COLLATE NOCASE AND purpose='reset' ORDER BY id DESC LIMIT 1",
+                        (email,)).fetchone()
+                    if not code_row or _is_expired(code_row['expires_at']):
+                        error = 'The reset code is missing or expired. Request a new code.'
+                    elif code_row['attempts'] >= OTP_MAX_ATTEMPTS:
+                        conn.execute("DELETE FROM email_codes WHERE id=?", (code_row['id'],))
+                        error = 'Too many incorrect attempts. Request a new code.'
+                    elif not check_password_hash(code_row['code'], entered_code):
+                        attempts = code_row['attempts'] + 1
+                        if attempts >= OTP_MAX_ATTEMPTS:
+                            conn.execute("DELETE FROM email_codes WHERE id=?", (code_row['id'],))
+                            error = 'Too many incorrect attempts. Request a new code.'
+                        else:
+                            conn.execute("UPDATE email_codes SET attempts=? WHERE id=?",
+                                         (attempts, code_row['id']))
+                            error = 'Incorrect reset code.'
+                    else:
+                        conn.execute("UPDATE app_users SET password_hash=? WHERE id=?",
+                                     (generate_password_hash(password), acc['id']))
+                        conn.execute("DELETE FROM email_codes WHERE id=?", (code_row['id'],))
+                        log_act(conn, f"Password reset for {acc['user_id']} after email-code verification")
+                        conn.commit()
+                        return redirect(url_for('login', recovery='success'))
+                conn.commit()
+            finally:
+                conn.close()
+
+    inner = ('<form method="POST" id="authForm" autocomplete="on">'
+             '<div class="auth-field"><label for="resetEmail">Registered email</label>'
+             '<div class="email-code-row"><input id="resetEmail" type="email" name="email" value="' + esc(email)
+             + '" required maxlength="120" autocomplete="email">'
+             '<button type="button" class="email-code-button" id="sendResetCode">Send Reset Code</button></div>'
+             '<div class="email-code-feedback" id="resetCodeFeedback" aria-live="polite"></div></div>'
+             '<div class="auth-field"><label for="resetVerificationCode">Reset code</label>'
+             '<input id="resetVerificationCode" type="text" name="verification_code" class="otp-input" '
+             'inputmode="numeric" pattern="[0-9]{6}" maxlength="6" required placeholder="6-digit code" '
+             'autocomplete="one-time-code"></div>'
+             + _pw_field('New password', 'pw', 'password') + PW_RULES_HTML
+             + _pw_field('Confirm new password', 'pw2', 'confirm_password')
+             + '<div id="pwMatch" class="pw-match"></div>'
+             + '<button type="submit" class="auth-submit">Verify code &amp; reset password</button></form>'
+             + '<div class="auth-note">If the email belongs to an active account, a 6-digit code will be sent. '
+             'It expires in 5 minutes.</div>' + EMAIL_CODE_JS + PW_JS
+             + '<div class="auth-links"><a href="/">&larr; Back to login</a></div>')
+    return _auth_page('Forgot Password', 'Forgot password?',
+                      'Verify your registered email and choose a new password.', inner, error)
 
 
 @app.route('/auth/otp', methods=['GET', 'POST'])
@@ -4091,16 +4419,20 @@ def dashboard():
             rb_conn.close()
             type_icon = {'User': '👤', 'Member': '👥', 'Requisition': '📋'}
             rb_html = ''
+            rb_details = []
             for r_ in rb_rows:
                 try:
                     payload = json.loads(r_['item_data'] or '{}')
                 except ValueError:
                     payload = {}
                 detail = {
+                    'bin_id': r_['id'],
                     'type': r_['item_type'], 'title': r_['item_title'], 'ref': r_['item_ref'],
                     'by_name': r_['deleted_by_name'], 'by_role': r_['deleted_by_role'],
                     'by_uid': r_['deleted_by_uid'], 'by_email': r_['deleted_by_email'],
                     'at': r_['deleted_at'], 'data': payload}
+                rb_details.append(detail)
+                detail_index = len(rb_details) - 1
                 rb_html += (
                     '<tr data-type="' + esc(r_['item_type']) + '" data-item-id="' + str(r_['id']) + '">'
                     '<td>' + str(r_['id']) + '</td>'
@@ -4110,8 +4442,8 @@ def dashboard():
                     '<td>' + esc(r_['deleted_by_name'] or '-') + '<div class="rb-sub">' + esc(r_['deleted_by_role'] or '') + ' &middot; ID: ' + esc(r_['deleted_by_uid'] or '-') + '</div></td>'
                     '<td>' + esc(r_['deleted_at']) + '</td>'
                     '<td><div class="rb-actions">'
-                    '<button type="button" class="rb-view" data-detail="' + esc(json.dumps(detail, ensure_ascii=False)) + '" onclick="rbOpen(this)">View details</button>'
-                    '<button type="button" class="rb-delete" data-item-id="' + str(r_['id']) + '" data-item-title="' + esc(r_['item_title']) + '" onclick="rbPromptDelete(this)">Delete</button>'
+                    '<button type="button" class="rb-view" data-rb-action="view" data-index="' + str(detail_index) + '">View details</button>'
+                    '<button type="button" class="rb-delete" data-rb-action="delete" data-item-id="' + str(r_['id']) + '" data-item-title="' + esc(r_['item_title']) + '">Delete</button>'
                     '</div></td>'
                     '</tr>')
             if not rb_html:
@@ -4133,6 +4465,7 @@ def dashboard():
             html[data-theme] .rb-page .rb-Requisition{background:rgba(245,158,11,.15);color:#fcd34d;border-color:rgba(245,158,11,.3)}
             html[data-theme] .rb-page .rb-actions{display:flex;align-items:center;gap:8px;justify-content:flex-end;white-space:nowrap}
             html[data-theme] .rb-page .rb-view,html[data-theme] .rb-page .rb-delete{display:inline-flex;align-items:center;justify-content:center;padding:6px 12px;border-radius:7px;font-size:12px;font-weight:650;cursor:pointer;box-shadow:none!important}
+            html[data-theme] .rb-page .rb-actions button,html[data-theme] .rb-page .rb-modal button{position:relative;z-index:2;pointer-events:auto;touch-action:manipulation}
             html[data-theme] .rb-page .rb-view{background:var(--t-accent)!important;border:1px solid var(--t-accent)!important;color:var(--t-onaccent)!important}
             html[data-theme] .rb-page .rb-view:hover{background:var(--t-hover)!important}
             html[data-theme] .rb-page .rb-delete{background:rgba(239,68,68,.15)!important;border:1px solid rgba(239,68,68,.45)!important;color:#f87171!important}
@@ -4140,8 +4473,8 @@ def dashboard():
             html[data-theme] .rb-page .rb-tools{display:flex;gap:10px;flex-wrap:wrap;margin:14px 0}
             html[data-theme] .rb-page .rb-tools input,html[data-theme] .rb-page .rb-tools select{padding:8px 10px;border:1px solid var(--t-inborder)!important;border-radius:7px;font-size:13px;background:var(--t-input)!important;color:var(--t-text)!important}
             html[data-theme] .rb-page .rb-empty td{text-align:center;padding:30px;color:var(--t-muted)!important}
-            html[data-theme] .rb-page .rb-back{position:fixed;inset:0;background:rgba(2,8,7,.76);display:none;align-items:center;justify-content:center;z-index:5000;padding:16px;backdrop-filter:blur(5px)}
-            .rb-back.show{display:flex}
+            html[data-theme] .rb-page .rb-back{position:fixed;inset:0;background:rgba(2,8,7,.76);display:flex;align-items:center;justify-content:center;z-index:5000;padding:16px;backdrop-filter:blur(5px);opacity:0;visibility:hidden;pointer-events:none;transition:opacity .16s ease,visibility .16s ease}
+            html[data-theme] .rb-page .rb-back.show{opacity:1;visibility:visible;pointer-events:auto}
             html[data-theme] .rb-page .rb-modal{background:var(--t-surface)!important;color:var(--t-text)!important;border:1px solid var(--t-border);border-radius:12px;width:100%;max-width:640px;max-height:88vh;overflow:auto;box-shadow:0 20px 50px rgba(0,0,0,.45)}
             html[data-theme] .rb-page .rb-mh{display:flex;justify-content:space-between;align-items:center;padding:16px 20px;border-bottom:1px solid var(--t-border)}
             html[data-theme] .rb-page .rb-mh h3{margin:0;font-size:17px;color:var(--t-text)}
@@ -4164,8 +4497,8 @@ def dashboard():
             </div>
             <div class="rb-card">
               <div class="rb-tools">
-                <input type="search" id="rbSearch" placeholder="Search name, ID, deleted by..." oninput="rbFilter()" style="min-width:240px">
-                <select id="rbType" onchange="rbFilter()"><option value="">All types</option><option>User</option><option>Member</option><option>Requisition</option></select>
+                <input type="search" id="rbSearch" placeholder="Search name, ID, deleted by..." style="min-width:240px">
+                <select id="rbType"><option value="">All types</option><option>User</option><option>Member</option><option>Requisition</option></select>
                 <b class="rb-count" id="rbCount">__RB_COUNT__ item(s)</b>
               </div>
               <div class="rb-table-wrap" style="overflow-x:auto"><table class="rb-table">
@@ -4174,24 +4507,40 @@ def dashboard():
               </table></div>
             </div>
             <div class="rb-back" id="rbBack"><div class="rb-modal">
-              <div class="rb-mh"><h3 id="rbTitle">Details</h3><button type="button" class="rb-x" onclick="rbClose()">&times;</button></div>
+              <div class="rb-mh"><h3 id="rbTitle">Details</h3><button type="button" class="rb-x" data-rb-action="close-details" aria-label="Close details">&times;</button></div>
               <div class="rb-mb" id="rbBodyM"></div>
-              <div class="rb-footer"><button type="button" class="rb-delete" id="rbModalDelete" onclick="rbPromptDelete(this)">Permanent Delete</button></div>
+              <div class="rb-footer"><button type="button" class="rb-delete" id="rbModalDelete" data-rb-action="delete" disabled>Permanent Delete</button></div>
             </div></div>
             <div class="rb-back" id="rbDeleteBack"><div class="rb-modal" style="max-width:460px">
-              <div class="rb-mh"><h3>Permanent deletion</h3><button type="button" class="rb-x" onclick="rbCloseDelete()">&times;</button></div>
+              <div class="rb-mh"><h3>Permanent deletion</h3><button type="button" class="rb-x" data-rb-action="close-delete" aria-label="Close confirmation">&times;</button></div>
               <div class="rb-mb"><p id="rbDeletePrompt" style="margin:0;line-height:1.55"></p></div>
               <div class="rb-delete-error" id="rbDeleteError" role="alert"></div>
-              <div class="rb-footer"><button type="button" class="rb-view" onclick="rbCloseDelete()">Cancel</button><button type="button" class="rb-delete" id="rbDeleteConfirm" onclick="rbDeleteNow()">Permanently Delete</button></div>
+              <div class="rb-footer"><button type="button" class="rb-view" data-rb-action="close-delete">Cancel</button><button type="button" class="rb-delete" id="rbDeleteConfirm" data-rb-action="confirm-delete">Permanently Delete</button></div>
             </div></div>
+            <script type="application/json" id="rbDetailsData">__RB_DETAILS__</script>
             </div>
             <script>
             function rbEsc(v){var d=document.createElement('div');d.textContent=(v===null||v===undefined||v==='')?'-':String(v);return d.innerHTML;}
             function rbLabel(k){return k.replace(/_/g,' ').replace(/\\b\\w/g,function(c){return c.toUpperCase();});}
-            function rbOpen(btn){
-              var d=JSON.parse(btn.getAttribute('data-detail'));
-              var row=btn.closest('tr'),del=row&&row.querySelector('.rb-delete'),modalDelete=document.getElementById('rbModalDelete');
-              if(del){modalDelete.setAttribute('data-item-id',del.getAttribute('data-item-id'));modalDelete.setAttribute('data-item-title',del.getAttribute('data-item-title'));}
+            function rbValue(value){
+              if(value===null||value===undefined||value==='')return '-';
+              if(typeof value==='object'){try{return JSON.stringify(value,null,2);}catch(error){console.error('Could not format Recycle Bin value:',error);}}
+              return String(value);
+            }
+            var rbPage=document.querySelector('.rb-page');
+            var rbDetails=[];
+            try{
+              var rbDataNode=document.getElementById('rbDetailsData');
+              rbDetails=JSON.parse(rbDataNode?rbDataNode.textContent:'[]');
+              if(!Array.isArray(rbDetails))throw new Error('Recycle Bin detail payload is not a list.');
+            }catch(error){console.error('Could not load Recycle Bin details:',error);}
+            function rbOpen(index){
+              var d=rbDetails[index];
+              if(!d){console.error('Recycle Bin detail index is unavailable:',index);return;}
+              var modalDelete=document.getElementById('rbModalDelete');
+              modalDelete.setAttribute('data-item-id',d.bin_id);
+              modalDelete.setAttribute('data-item-title',d.title||'Recycle Bin item');
+              modalDelete.disabled=false;
               document.getElementById('rbTitle').textContent=d.type+' deleted: '+d.title;
               var h='<div class="rb-sec">Deleted by</div><table class="rb-kv">'
                 +'<tr><td>Name</td><td>'+rbEsc(d.by_name)+'</td></tr>'
@@ -4200,15 +4549,14 @@ def dashboard():
                 +'<tr><td>Email</td><td>'+rbEsc(d.by_email)+'</td></tr>'
                 +'<tr><td>Deleted at</td><td>'+rbEsc(d.at)+'</td></tr></table>';
               h+='<div class="rb-sec">Deleted '+rbEsc(d.type)+' (original ID #'+rbEsc(d.ref)+')</div><table class="rb-kv">';
-              Object.keys(d.data||{}).forEach(function(k){h+='<tr><td>'+rbEsc(rbLabel(k))+'</td><td>'+rbEsc(d.data[k])+'</td></tr>';});
+              Object.keys(d.data||{}).forEach(function(k){h+='<tr><td>'+rbEsc(rbLabel(k))+'</td><td><pre>'+rbEsc(rbValue(d.data[k]))+'</pre></td></tr>';});
               h+='</table>';
               document.getElementById('rbBodyM').innerHTML=h;
               document.getElementById('rbBack').classList.add('show');
             }
             function rbClose(){document.getElementById('rbBack').classList.remove('show');}
-            document.getElementById('rbBack').addEventListener('click',function(e){if(e.target===this)rbClose();});
-            function rbPromptDelete(btn){
-              var id=btn.getAttribute('data-item-id'),title=btn.getAttribute('data-item-title')||'Recycle Bin item';
+            function rbPromptDelete(button){
+              var id=button.getAttribute('data-item-id'),title=button.getAttribute('data-item-title')||'Recycle Bin item';
               if(!id)return;
               window.rbPendingDeleteId=id;
               document.getElementById('rbDeletePrompt').textContent='Permanently delete "'+title+'" (Recycle Bin entry #'+id+')? This action cannot be undone.';
@@ -4217,8 +4565,23 @@ def dashboard():
               document.getElementById('rbDeleteConfirm').disabled=false;
             }
             function rbCloseDelete(){document.getElementById('rbDeleteBack').classList.remove('show');window.rbPendingDeleteId=null;}
-            document.getElementById('rbDeleteBack').addEventListener('click',function(e){if(e.target===this)rbCloseDelete();});
             document.addEventListener('keydown',function(e){if(e.key==='Escape'){rbClose();rbCloseDelete();}});
+            rbPage.addEventListener('click',function(e){
+              var action=e.target.closest('[data-rb-action]');
+              if(action&&rbPage.contains(action)){
+                var name=action.getAttribute('data-rb-action');
+                if(name==='view'){rbOpen(Number(action.getAttribute('data-index')));}
+                else if(name==='delete'){rbPromptDelete(action);}
+                else if(name==='confirm-delete'){rbDeleteNow();}
+                else if(name==='close-details'){rbClose();}
+                else if(name==='close-delete'){rbCloseDelete();}
+                return;
+              }
+              if(e.target.id==='rbBack')rbClose();
+              if(e.target.id==='rbDeleteBack')rbCloseDelete();
+            });
+            rbPage.addEventListener('input',function(e){if(e.target.id==='rbSearch')rbFilter();});
+            rbPage.addEventListener('change',function(e){if(e.target.id==='rbType')rbFilter();});
             function rbSyncCount(count){
               document.getElementById('rbCount').textContent=count+' item(s)';
               var link=document.getElementById('recycleBtn');
@@ -4270,7 +4633,8 @@ def dashboard():
             content_area = (content_area
                 .replace('__RB_CSRF__', esc(rb_csrf_token), 1)
                 .replace('__RB_COUNT__', str(len(rb_rows)), 1)
-                .replace('__RB_ROWS__', rb_html, 1))
+                .replace('__RB_ROWS__', rb_html, 1)
+                .replace('__RB_DETAILS__', json.dumps(rb_details, ensure_ascii=False).replace('<', '\\u003c').replace('>', '\\u003e').replace('&', '\\u0026'), 1))
     elif tab == 'profile':
         role_input_html = f'''
             <input type="text" value="{role_e}" readonly style="background: #f1f5f9; cursor: not-allowed;">
