@@ -323,7 +323,7 @@ def init_db():
     conn.close()
 
 init_db()
-DEFAULT_SETTINGS={'company_name':'OpsNexus','currency_symbol':'৳','date_format':'DD-MM-YYYY','rows_per_page':'10','active_operators':['GP','Robi','Banglalink','Airtel','Teletalk'],'operator_prefixes':{'GP':'017,013','Robi':'018','Banglalink':'019,014','Airtel':'016','Teletalk':'015'},'default_balance':'0','min_balance':'0','max_balance':'100000','low_balance_limit':'100','designations':'Executive, Manager, Officer, Staff','allow_duplicate_phone':False,'default_member_status':'active','requisition_types':'Phone Bill Increase, Accessories, Others','reject_remark_required':True,'max_requisition_amount':'50000','approval_roles':['Admin','HR'],'otp_expiry':'5','session_timeout':'30','wrong_login_limit':'5','otp_login_enabled':True,'notifications_enabled':True,'requisition_notifications':True,'low_balance_notifications':True,'log_retention_days':'90','print_header':'Official Company Report','print_footer':'System Generated Report','show_prepared_by':True,'show_approved_by':True,'theme_mode':'light','admin_password':''}
+DEFAULT_SETTINGS={'company_name':'OpsNexus','currency_symbol':'৳','date_format':'DD-MM-YYYY','rows_per_page':'10','active_operators':['GP','Robi','Banglalink','Airtel','Teletalk'],'operator_prefixes':{'GP':'017,013','Robi':'018','Banglalink':'019,014','Airtel':'016','Teletalk':'015'},'default_balance':'0','min_balance':'0','max_balance':'100000','low_balance_limit':'100','designations':'Executive, Manager, Officer, Staff','allow_duplicate_phone':False,'default_member_status':'active','requisition_types':'Phone Bill Increase, Accessories, Others','reject_remark_required':True,'max_requisition_amount':'50000','approval_roles':['Admin','HR'],'otp_expiry':'5','session_timeout':'30','wrong_login_limit':'5','otp_login_enabled':True,'notifications_enabled':True,'requisition_notifications':True,'low_balance_notifications':True,'log_retention_days':'90','print_header':'Official Company Report','print_footer':'System Generated Report','show_prepared_by':True,'show_approved_by':True,'theme_mode':'light','admin_password':'','invoice_title':'','invoice_logo_text':'','invoice_header_text':'','invoice_address':'','invoice_phone':'','invoice_email':'','invoice_footer_note':'','invoice_page_size':'A4','invoice_orientation':'portrait','invoice_margin_top':'0','invoice_margin_right':'0','invoice_margin_bottom':'0','invoice_margin_left':'0'}
 def load_settings():
  c=sqlite3.connect(DB_NAME); c.execute('CREATE TABLE IF NOT EXISTS app_settings(key TEXT PRIMARY KEY,value TEXT NOT NULL)')
  rows=c.execute('SELECT key,value FROM app_settings').fetchall(); c.close(); d=dict(DEFAULT_SETTINGS)
@@ -335,6 +335,59 @@ def save_settings(d):
  c=sqlite3.connect(DB_NAME); c.execute('CREATE TABLE IF NOT EXISTS app_settings(key TEXT PRIMARY KEY,value TEXT NOT NULL)')
  for k,v in d.items(): c.execute('INSERT INTO app_settings VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value',(k,json.dumps(v,ensure_ascii=False)))
  c.commit(); c.close()
+
+
+def _invoice_print_config(settings=None):
+    settings = settings if isinstance(settings, dict) else load_settings()
+
+    def text(key, fallback='', limit=500):
+        value = settings.get(key, fallback)
+        return (value if isinstance(value, str) else str(value or '')).strip()[:limit]
+
+    def margin(key):
+        raw = settings.get(key, DEFAULT_SETTINGS[key])
+        try:
+            value = float(raw)
+        except (TypeError, ValueError):
+            return DEFAULT_SETTINGS[key]
+        if not 0 <= value <= 50:
+            return DEFAULT_SETTINGS[key]
+        return format(value, 'g')
+
+    page_size = text('invoice_page_size', 'A4', 10)
+    if page_size not in ('A4', 'Letter'):
+        page_size = 'A4'
+    orientation = text('invoice_orientation', 'portrait', 10)
+    if orientation not in ('portrait', 'landscape'):
+        orientation = 'portrait'
+    title = text('invoice_title', '', 120) or text('company_name', 'OpsNexus', 120) or 'OpsNexus'
+    logo_text = text('invoice_logo_text', '', 160)
+    header_text = text('invoice_header_text', '', 200)
+    address = text('invoice_address', '', 300)
+    phone = text('invoice_phone', '', 50)
+    email = text('invoice_email', '', 120)
+    footer_note = text('invoice_footer_note', '', 500)
+    return {
+        'title': title,
+        'logo_text': logo_text,
+        'header_text': header_text,
+        'address': address,
+        'phone': phone,
+        'email': email,
+        'footer_note': footer_note,
+        'page_size': page_size,
+        'orientation': orientation,
+        'margin_top': margin('invoice_margin_top'),
+        'margin_right': margin('invoice_margin_right'),
+        'margin_bottom': margin('invoice_margin_bottom'),
+        'margin_left': margin('invoice_margin_left'),
+        'margins': '%smm %smm %smm %smm' % (
+            margin('invoice_margin_top'), margin('invoice_margin_right'),
+            margin('invoice_margin_bottom'), margin('invoice_margin_left')),
+        'custom_branding': bool(
+            text('invoice_title') or logo_text or header_text or address or phone or email or footer_note),
+    }
+
 otp_storage = {}
 
 # ===========================================================================
@@ -641,8 +694,12 @@ def _build_theme_css():
     out.append(P + 'body{background:var(--t-bg)!important;color:var(--t-text)}')
     rule('.main-content', 'background:transparent!important')
     rule('.d3-hero,.banner,.page-banner', 'backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px)')
-    rule('.top-header,.sidebar,.profile-dropdown,.panel,.metric-card,.users-card,.user-modal,.settings-form,.report-folder,.user-menu,.dropdown-content,.filter-dropdown-box',
-         'background:color-mix(in srgb,var(--t-surface) 84%,transparent)!important;border-color:var(--t-border)!important;backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px)')
+    rule('.top-header,.panel,.metric-card,.users-card,.user-modal,.settings-form,.report-folder',
+         'background:color-mix(in srgb,var(--t-surface) 10%,transparent)!important;border-color:var(--t-border)!important;backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)')
+    rule('.sidebar,.profile-dropdown',
+         'background:color-mix(in srgb,var(--t-surface) 84%,transparent)!important;border-color:var(--t-border)!important;backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px)')
+    rule('.user-menu,.filter-dropdown-box,.dropdown-content',
+         'background:var(--t-surface)!important;color:var(--t-text)!important;border-color:var(--t-border)!important;backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px)')
     rule('.report-folder,.users-card,.user-modal,.settings-form', 'color:var(--t-text)!important')
     rule('.settings-drawer', 'background:var(--t-surface2)!important')
     rule('.sidebar a', 'color:var(--t-text2)')
@@ -661,9 +718,11 @@ def _build_theme_css():
     rule('.profile-dropdown a.logout-btn,.dropdown-content a.delete-item', 'color:#ef4444')
     rule('.profile-dropdown a.logout-btn', 'border-top-color:var(--t-border)')
     # 4) tables / forms
-    rule('th,.users-table th', 'background:var(--t-surface2)!important;color:var(--t-text2)!important')
-    rule('thead tr', 'background:var(--t-surface2)!important')
+    rule('th,.users-table th', 'background:color-mix(in srgb,var(--t-surface2) 10%,transparent)!important;color:var(--t-text2)!important')
+    rule('thead tr', 'background:color-mix(in srgb,var(--t-surface2) 10%,transparent)!important')
     rule('thead th,.users-table th', 'background:transparent!important;color:var(--t-text)!important;border-color:var(--accent-border)!important;box-shadow:none!important')
+    rule('tbody tr', 'background:color-mix(in srgb,var(--t-surface) 10%,transparent)!important')
+    rule('tbody td', 'background:transparent!important')
     rule('th,td,.users-table th,.users-table td,.user-modal-head', 'border-bottom-color:var(--t-border)!important')
     rule('input:not([type=checkbox]):not([type=radio]):not([type=submit]):not([type=button]):not([type=file]):not(.invalid-field),select,textarea',
          'background:var(--t-input)!important;color:var(--t-text)!important;border-color:var(--t-inborder)')
@@ -700,7 +759,7 @@ def _build_theme_css():
     rule('[style^="color:#2563eb" i],[style*=";color:#2563eb" i],[style*=" color:#2563eb" i],[style^="color: #2563eb" i],[style*="; color: #2563eb" i],[style*=" color: #2563eb" i]', 'color:var(--t-accent)!important')
     rule('[style*="solid #e2e8f0" i],[style*="solid #cbd5e1" i],[style*="solid #f1f5f9" i]', 'border-color:var(--t-border)!important')
     out.append('''
-html[data-theme] .section-header-bar{display:flex;align-items:center;justify-content:space-between;gap:16px;min-height:82px;margin:0 0 14px;padding:14px 18px;border:1px solid var(--t-border);border-radius:14px;background:color-mix(in srgb,var(--t-head) 76%,var(--t-surface));color:var(--t-text);box-shadow:none}
+html[data-theme] .section-header-bar{display:flex;align-items:center;justify-content:space-between;gap:16px;min-height:82px;margin:0 0 14px;padding:14px 18px;border:1px solid var(--t-border);border-radius:14px;background:color-mix(in srgb,var(--t-head) 10%,transparent);color:var(--t-text);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);box-shadow:none}
 html[data-theme] .section-header-main{display:flex;align-items:center;gap:13px;min-width:0}
 html[data-theme] .section-header-icon{display:grid;place-items:center;flex:0 0 42px;width:42px;height:42px;border:1px solid color-mix(in srgb,var(--t-accent) 28%,var(--t-border));border-radius:12px;background:color-mix(in srgb,var(--t-accent) 13%,var(--t-surface));color:var(--t-accent);font-size:20px}
 html[data-theme] .section-header-title{margin:0;color:var(--t-text);font-size:20px;font-weight:700;line-height:1.2}
@@ -716,7 +775,7 @@ html[data-theme] .section-header-bar .live-indicator{display:inline-flex;align-i
 html[data-theme] .section-header-bar .live-indicator:before{content:"";width:8px;height:8px;border-radius:50%;background:#22c55e;box-shadow:0 0 0 3px color-mix(in srgb,#22c55e 16%,transparent);animation:dashboard-live-pulse 1.7s ease-in-out infinite}
 html[data-theme] .section-header-bar .live-indicator.is-error:before{background:#ef4444;box-shadow:none;animation:none}
 html[data-theme] .section-kpi-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:0 0 16px}
-html[data-theme] .section-kpi-card{--kpi-tone:var(--kpi-primary);display:flex;align-items:center;gap:12px;min-width:0;min-height:88px;padding:13px 15px;border:1px solid color-mix(in srgb,var(--kpi-tone) 28%,var(--t-border));border-radius:12px;background:color-mix(in srgb,var(--t-surface) 86%,transparent);color:var(--t-text);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);box-shadow:none;transition:transform .18s ease,border-color .18s ease;animation:section-kpi-enter .42s both;animation-delay:calc(var(--kpi-index,0)*65ms)}
+html[data-theme] .section-kpi-card{--kpi-tone:var(--kpi-primary);display:flex;align-items:center;gap:12px;min-width:0;min-height:88px;padding:13px 15px;border:1px solid color-mix(in srgb,var(--kpi-tone) 28%,var(--t-border));border-radius:12px;background:color-mix(in srgb,var(--t-surface) 10%,transparent);color:var(--t-text);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);box-shadow:none;transition:transform .18s ease,border-color .18s ease;animation:section-kpi-enter .42s both;animation-delay:calc(var(--kpi-index,0)*65ms)}
 html[data-theme] .section-kpi-card[data-tone="approved"]{--kpi-tone:var(--kpi-approved)}
 html[data-theme] .section-kpi-card[data-tone="pending"]{--kpi-tone:var(--kpi-pending)}
 html[data-theme] .section-kpi-card[data-tone="rejected"]{--kpi-tone:var(--kpi-rejected)}
@@ -727,9 +786,9 @@ html[data-theme] .section-kpi-label{overflow:hidden;color:var(--t-muted);font-si
 html[data-theme] .section-kpi-value{color:var(--t-text);font-size:23px;font-weight:750;line-height:1.15;font-variant-numeric:tabular-nums}
 @keyframes section-kpi-enter{from{opacity:0;transform:translateY(7px)}to{opacity:1;transform:translateY(0)}}
 html[data-theme] .section-kpi-grid+.section-kpi-grid{margin-top:0}
-html[data-theme] .d3-page table thead tr{background:var(--t-surface2)!important;box-shadow:none!important}
+html[data-theme] .d3-page table thead tr{background:color-mix(in srgb,var(--t-surface2) 10%,transparent)!important;box-shadow:none!important}
 html[data-theme] .d3-page table thead th{background:transparent!important;color:var(--t-text)!important;border-color:var(--accent-border)!important;box-shadow:none!important}
-html[data-theme] .d3-page table tbody tr{background:color-mix(in srgb,var(--t-surface) 88%,transparent)!important;box-shadow:none!important}
+html[data-theme] .d3-page table tbody tr{background:color-mix(in srgb,var(--t-surface) 10%,transparent)!important;box-shadow:none!important}
 html[data-theme] .d3-page table tbody td{background:transparent!important;color:var(--t-text)!important;box-shadow:none!important}
 html[data-theme] .d3-page .report-table tbody tr:nth-child(even){background:transparent!important}
 html[data-theme] .d3-page :is(.member-action-trigger,.user-dots,.dropbtn){box-shadow:none!important;filter:none!important}
@@ -799,10 +858,10 @@ html .d3-page{--d-acc:var(--accent-primary,var(--t-accent));--d-glow:var(--glow-
 html .d3-page .d3-hero{background:var(--banner-bg)!important;border-color:var(--banner-border)!important}
 html .d3-page .d3-hero::before{animation:var(--theme-motion,themeShimmer) 14s ease-in-out infinite;will-change:transform,opacity}
 html .d3-page .d3-hero::after{background:radial-gradient(circle,var(--glow-color) 0%,transparent 68%)!important;will-change:transform,opacity}
-html .d3-page :is(.d3-card,.panel,.users-card,.settings-form,.metric-card,.report-folder){background:color-mix(in srgb,var(--d-surf) 84%,transparent)!important;backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px)}
-html .d3-page thead tr{background:var(--d-surf2)!important}
+html .d3-page :is(.d3-card,.panel,.users-card,.settings-form,.metric-card,.report-folder){background:color-mix(in srgb,var(--d-surf) 10%,transparent)!important;backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}
+html .d3-page thead tr{background:color-mix(in srgb,var(--d-surf2) 10%,transparent)!important}
 html .d3-page thead th{background:transparent!important;color:var(--d-text)!important;border-color:var(--accent-border)!important;box-shadow:none!important}
-html .d3-page tbody tr{background:var(--d-surf)!important;transition:background .15s ease}
+html .d3-page tbody tr{background:color-mix(in srgb,var(--d-surf) 10%,transparent)!important;transition:background .15s ease}
 html .d3-page tbody td{background:transparent!important;color:var(--d-text)!important;border-top:1px solid var(--accent-border)!important;border-bottom:1px solid var(--accent-border)!important;box-shadow:none!important;backdrop-filter:none;-webkit-backdrop-filter:none}
 html .d3-page tbody td:first-child{border-left:1px solid var(--accent-border)!important}
 html .d3-page tbody td:last-child{border-right:1px solid var(--accent-border)!important}
@@ -823,6 +882,10 @@ html[data-theme] .d3-page.d3-p-employees .d3-hero::before,html[data-theme] .d3-p
 @keyframes themeEmeraldWave{0%,100%{transform:translate3d(0,1.2%,0) skewY(-.5deg);opacity:.18}50%{transform:translate3d(0,-1.2%,0) skewY(.5deg);opacity:.5}}
 @keyframes themeNebula{0%,100%{transform:scale(.99) rotate(-.8deg);opacity:.22}50%{transform:scale(1.04) rotate(.8deg);opacity:.56}}
 @media(prefers-reduced-motion:reduce){html .d3-page .d3-hero::before,html .d3-page .d3-hero::after{animation:none!important;will-change:auto}}
+html[data-theme] .d3-page :is(#editBalanceModal,#addReqModal,#editReqModal)>div,
+html[data-theme] .d3-page .user-modal,html[data-theme] .d3-page #addMemberModal,
+html[data-theme] .d3-page .filter-dropdown-box{background:color-mix(in srgb,var(--t-surface) 10%,transparent)!important;backdrop-filter:blur(8px)!important;-webkit-backdrop-filter:blur(8px)!important;box-shadow:none!important}
+html[data-theme] .d3-page :is(.d3-toolbar,.users-toolbar){background:color-mix(in srgb,var(--t-surface) 10%,transparent)!important;backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}
 </style>'''
 
 THEME_LIVE_BG_JS = r'''<script>
@@ -1238,7 +1301,7 @@ BASE_TEMPLATE = '''
         .dropdown { position: relative; display: inline-block; }
         .dropbtn { background: #f8fafc; color: #475569; width: 32px; height: 32px; font-size: 16px; border: 1px solid #e2e8f0; border-radius: 6px; cursor: pointer; display: flex; align-items: center; justify-content: center; transition: all 0.2s ease; }
         .dropbtn:hover { background: #f1f5f9; color: #1e293b; border-color: #cbd5e1; }
-        .dropdown-content { display: none; position: absolute; right: 0; top: 38px; background-color: #ffffff; min-width: 145px; box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.1), 0 8px 10px -6px rgba(0, 0, 0, 0.1); z-index: 9999; border-radius: 8px; border: 1px solid #e2e8f0; max-height: 400px; overflow-y: auto; padding: 6px; }
+        .dropdown-content { display: none; position: fixed; left: 0; right: auto; top: 0; background-color: #ffffff; min-width: 145px; box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.1), 0 8px 10px -6px rgba(0, 0, 0, 0.1); z-index: 9999; border-radius: 8px; border: 1px solid #e2e8f0; max-height: min(400px, calc(100vh - 16px)); overflow-y: auto; padding: 6px; }
         .dropdown-content a { color: #334155; padding: 8px 12px; text-decoration: none; display: flex; align-items: center; gap: 10px; font-size: 13px; font-weight: 500; border-radius: 5px; }
         .dropdown-content a:hover { background-color: #f8fafc; color: #2563EB; }
         .dropdown-content a.delete-item { color: #dc2626; }
@@ -1257,7 +1320,7 @@ BASE_TEMPLATE = '''
             animation: dropIntoBin 0.9s ease-in-out infinite;
         }
 
-        .filter-dropdown-box { display: none; position: absolute; right: 180px; top: 60px; background: white; border: 1px solid #cbd5e1; border-radius: 8px; padding: 15px; box-shadow: 0 10px 25px rgba(0,0,0,0.15); z-index: 1000; width: 300px; }
+        .filter-dropdown-box { display: none; position: fixed; left: 8px; right: auto; top: 8px; box-sizing: border-box; width: 300px; max-width: calc(100vw - 16px); background: var(--t-surface); color: var(--t-text); border: 1px solid var(--t-border); border-radius: 8px; padding: 15px; box-shadow: 0 10px 25px rgba(0,0,0,0.45); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); z-index: 9999; }
         .filter-dropdown-box.show { display: block; }
 
         /* Centered popup styling (SweetAlert2) */
@@ -1284,33 +1347,80 @@ BASE_TEMPLATE = '''
         function toggleRowDropdown(id, event) {
             event.stopPropagation();
             event.preventDefault();
-            
-            document.querySelectorAll('.dropdown-content').forEach(el => {
-                if(el.id !== 'dropdown-content-' + id) {
-                    el.style.display = 'none';
-                    el.parentElement.classList.remove('show');
-                }
-            });
 
             const dropdownContainer = document.getElementById('dropdown-' + id);
             const dropdownMenu = document.getElementById('dropdown-content-' + id);
-            
-            if (dropdownMenu) {
-                if (dropdownMenu.style.display === 'block') {
-                    dropdownMenu.style.display = 'none';
-                    dropdownContainer.classList.remove('show');
-                } else {
-                    dropdownMenu.style.display = 'block';
-                    dropdownContainer.classList.add('show');
-                }
+            if (!dropdownContainer || !dropdownMenu) return;
+            const wasOpen = dropdownMenu.style.display === 'block';
+            closeRowDropdowns();
+            if (wasOpen) return;
+
+            document.body.appendChild(dropdownMenu);
+            dropdownMenu.style.display = 'block';
+            dropdownContainer.classList.add('show');
+            const rect = event.currentTarget.getBoundingClientRect();
+            const menuRect = dropdownMenu.getBoundingClientRect();
+            const left = Math.max(8, Math.min(rect.right - menuRect.width, window.innerWidth - menuRect.width - 8));
+            const top = window.innerHeight - rect.bottom < menuRect.height + 8
+                ? Math.max(8, rect.top - menuRect.height - 6)
+                : rect.bottom + 6;
+            dropdownMenu.style.left = left + 'px';
+            dropdownMenu.style.top = top + 'px';
+        }
+
+        function closeRowDropdowns(event) {
+            if (event && event.target.closest && event.target.closest('.dropdown-content')) return;
+            document.querySelectorAll('.dropdown-content').forEach(menu => {
+                menu.style.display = 'none';
+                const owner = document.getElementById(menu.dataset.dropdownOwner);
+                if (owner) owner.classList.remove('show');
+            });
+        }
+        window.addEventListener('scroll', closeRowDropdowns, true);
+        window.addEventListener('resize', closeRowDropdowns);
+
+        let activeFilterTrigger = null;
+
+        function closeFilterCalendar() {
+            const box = document.getElementById('filterCalendarBox');
+            if (box) box.classList.remove('show');
+            if (activeFilterTrigger) activeFilterTrigger.setAttribute('aria-expanded', 'false');
+            activeFilterTrigger = null;
+        }
+
+        function positionFilterCalendar() {
+            const box = document.getElementById('filterCalendarBox');
+            if (!box || !box.classList.contains('show') || !activeFilterTrigger) return;
+            const rect = activeFilterTrigger.getBoundingClientRect();
+            if (rect.bottom < 0 || rect.top > window.innerHeight) {
+                closeFilterCalendar();
+                return;
             }
+            const menuRect = box.getBoundingClientRect();
+            const left = Math.max(8, Math.min(rect.left, window.innerWidth - menuRect.width - 8));
+            const top = window.innerHeight - rect.bottom < menuRect.height + 8
+                ? Math.max(8, rect.top - menuRect.height - 6)
+                : rect.bottom + 6;
+            box.style.left = left + 'px';
+            box.style.top = top + 'px';
         }
 
         function toggleFilterCalendar(event) {
             event.stopPropagation();
             const box = document.getElementById('filterCalendarBox');
-            if(box) box.classList.toggle('show');
+            if (!box) return;
+            if (box.classList.contains('show')) {
+                closeFilterCalendar();
+                return;
+            }
+            document.body.appendChild(box);
+            activeFilterTrigger = event.currentTarget;
+            activeFilterTrigger.setAttribute('aria-expanded', 'true');
+            box.classList.add('show');
+            positionFilterCalendar();
         }
+        window.addEventListener('scroll', positionFilterCalendar, true);
+        window.addEventListener('resize', positionFilterCalendar);
 
         function confirmDelete(id, name) {
             Swal.fire({
@@ -1394,18 +1504,14 @@ BASE_TEMPLATE = '''
         }
 
         window.onclick = function(event) {
-            if (!event.target.closest('.user-profile-area') && !event.target.closest('.dropdown') && !event.target.closest('.filter-dropdown-box') && !event.target.closest('#filterBtn')) {
+            if (!event.target.closest('.user-profile-area') && !event.target.closest('.dropdown') && !event.target.closest('.dropdown-content') && !event.target.closest('.filter-dropdown-box') && !event.target.closest('#filterBtn')) {
                 const dropdowns = document.getElementsByClassName('profile-dropdown');
                 for (let i = 0; i < dropdowns.length; i++) {
                     dropdowns[i].classList.remove('show');
                 }
-                document.querySelectorAll('.dropdown').forEach(el => {
-                    el.classList.remove('show');
-                    const content = el.querySelector('.dropdown-content');
-                    if(content) content.style.display = 'none';
-                });
+                closeRowDropdowns();
                 const filterBox = document.getElementById('filterCalendarBox');
-                if(filterBox) filterBox.classList.remove('show');
+                if(filterBox) closeFilterCalendar();
             }
         }
     </script>
@@ -2952,7 +3058,7 @@ def dashboard():
                   html .d3-page.d3-p-employees .member-action-trigger:active { transform: translateY(1px); box-shadow: none !important; }
                   .member-action-portal {
                     position: fixed;
-                    z-index: 6000;
+                    z-index: 9999;
                     min-width: 168px;
                     padding: 6px;
                     border: 1px solid var(--banner-border);
@@ -3297,9 +3403,7 @@ def dashboard():
                 </div>'''  # ai_slide content_area assignment
     elif tab == 'requisitions':
         req_rows = ""
-        if len(requisitions) == 0:
-            req_rows = '<tr><td colspan="7" style="text-align: center; color: #64748b;">No requisitions submitted yet.</td></tr>'
-        else:
+        if requisitions:
             # Auto-serial display IDs: #1, #2, ...
             serial = 1
             for req in requisitions:
@@ -3310,9 +3414,12 @@ def dashboard():
                 else:
                     status_badge = '<span class="badge badge-rejected">Rejected</span>'
                 
-                req_remark = req['remark'] if 'remark' in req.keys() else None
-                if req['status'] == "Rejected" and req_remark:
-                    status_badge += f'<div style="font-size: 11px; color: #dc2626; margin-top: 4px; max-width: 220px;">Remark: {esc(req_remark)}</div>'
+                req_note = str(req['remark'] or '').strip() if 'remark' in req.keys() else ''
+                req_status = str(req['status'] or '').strip().casefold()
+                note_cell = (
+                    '<span class="requisition-note" title="' + esc(req_note) + '">' + esc(req_note) + '</span>'
+                    if req_note and req_status in ('rejected', 'pending') else '-'
+                )
 
                 approve_links = ""
                 if perm('requisitions', 'approve') and req['status'] == "Pending":
@@ -3329,7 +3436,7 @@ def dashboard():
                 action_dropdown = f'''
                     <div class="dropdown" id="dropdown-{req['id']}">
                         <button type="button" onclick="toggleRowDropdown({req['id']}, event)" class="dropbtn">⋮</button>
-                        <div class="dropdown-content" id="dropdown-content-{req['id']}">
+                        <div class="dropdown-content" id="dropdown-content-{req['id']}" data-dropdown-owner="dropdown-{req['id']}">
                             {_r_edit}
                             <a href="/print_requisition/{req['id']}" target="_blank">🖨️ Print</a>
                             {_r_del}
@@ -3337,16 +3444,17 @@ def dashboard():
                     </div>
                 '''
                 
-                chk_cell = f'<td style="width: 30px; text-align: center;"><input type="checkbox" name="req_ids" value="{req["id"]}" class="req-checkbox" onchange="checkSelectedCount(\'req-checkbox\', \'bulkDeleteReqBtn\')"></td>' if perm('requisitions', 'delete') else '<td></td>'
+                req_checkbox = f'<input type="checkbox" name="req_ids" value="{req["id"]}" class="req-checkbox" onchange="checkSelectedCount(\'req-checkbox\', \'bulkDeleteReqBtn\')">' if perm('requisitions', 'delete') else ''
+                req_id_cell = f'<td class="req-id-cell">{req_checkbox}<span>#{serial}</span></td>'
 
                 req_rows += f'''
                     <tr>
-                        {chk_cell}
-                        <td>#{{serial}}</td>
+                        {req_id_cell}
                         <td><b>{esc(req['emp_name'])}</b></td>
                         <td>{esc(req['type'])}</td>
                         <td>{esc(req['details'])}</td>
                         <td>{status_badge}</td>
+                        <td>{note_cell}</td>
                         <td>
                             <div style="display: flex; align-items: center; justify-content: flex-end; gap: 10px;">
                                 {approve_links}
@@ -3484,40 +3592,44 @@ def dashboard():
         """
 
         req_bulk_btn = ''
-        req_select_all_header = '<th style="width: 30px; text-align: center;"></th>'
+        req_id_header = '<th class="req-id-cell">ID</th>'
         if perm('requisitions', 'delete'):
             req_bulk_btn = '<button type="button" id="bulkDeleteReqBtn" onclick="submitBulkDelete(\'bulkDeleteReqForm\', \'requisition\', \'req-checkbox\')" style="display: none; background: #dc2626; color: white; padding: 8px 16px; border: none; border-radius: 6px; font-weight: bold; cursor: pointer;">Delete Selected</button>'
-            req_select_all_header = '<th style="width: 30px; text-align: center;"><input type="checkbox" id="selectAllReq" onclick="toggleSelectAll(this, \'req-checkbox\', \'bulkDeleteReqBtn\')"></th>'
+            req_id_header = '<th class="req-id-cell"><input type="checkbox" id="selectAllReq" onclick="toggleSelectAll(this, \'req-checkbox\', \'bulkDeleteReqBtn\')"><span>ID</span></th>'
 
         content_area = '''
-        <div class="d3-toolbar">
-            <div style="display: flex; gap: 10px; align-items: center;">
-                <div style="position: relative; display: inline-block;">
-            <button type="button" id="filterBtn" onclick="toggleFilterCalendar(event)" style="background: #2563EB; color: white; padding: 8px 16px; border-radius: 6px; border: none; font-size: 14px; font-weight: bold; cursor: pointer; display: inline-flex; align-items: center; gap: 6px;">
-                🔍 Filter
-            </button>
-            <div id="filterCalendarBox" class="filter-dropdown-box">
-                <h4 style="margin-top: 0; font-size: 14px; color: #1e293b; border-bottom: 1px solid #e2e8f0; padding-bottom: 6px;">Filter by Date Range</h4>
-                <form method="GET" action="/dashboard" style="display: flex; flex-direction: column; gap: 10px;">
-                    <input type="hidden" name="tab" value="requisitions">
-                    <div>
-                        <label style="font-size: 11px; color: #64748b; display: block;">From Date</label>
-                        <input type="date" name="from_date" value="''' + from_date + '''" style="margin-top: 0; padding: 6px;">
-                    </div>
-                    <div>
-                        <label style="font-size: 11px; color: #64748b; display: block;">To Date</label>
-                        <input type="date" name="to_date" value="''' + to_date + '''" style="margin-top: 0; padding: 6px;">
-                    </div>
-                    <div style="display: flex; justify-content: space-between; margin-top: 5px;">
-                        <button type="submit" style="padding: 6px 12px; font-size: 13px;">Apply Filter</button>
-                        <a href="/dashboard?tab=requisitions" style="font-size: 13px; color: #64748b; text-decoration: none; align-self: center;">Reset</a>
-                    </div>
-                </form>
-            </div>
-        </div>
-            </div>
-        </div>
-
+        <style>
+            .requisition-table-wrap { overflow-x: auto; }
+            .requisition-table { display: block; width: 100%; }
+            .requisition-table thead, .requisition-table tbody { display: block; width: 100%; }
+            .requisition-table thead tr, .requisition-table tbody tr {
+                display: grid;
+                grid-template-columns: 80px 1.1fr 1.1fr 1.3fr 130px 1.8fr 180px;
+                width: 100%;
+                align-items: center;
+                box-sizing: border-box;
+            }
+            .requisition-table th, .requisition-table td { box-sizing: border-box; min-width: 0; padding: 12px 10px; }
+            .requisition-table thead tr { margin-bottom: 8px; }
+            .requisition-table tbody tr + tr { margin-top: 8px; }
+            html[data-theme] .d3-page .requisition-table thead tr,
+            html[data-theme] .d3-page .requisition-table tbody tr {
+                width: 100%;
+                border: 1px solid color-mix(in srgb,var(--accent-primary) 25%,transparent) !important;
+                border-radius: 10px !important;
+                box-sizing: border-box !important;
+            }
+            html[data-theme] .d3-page .requisition-table thead th,
+            html[data-theme] .d3-page .requisition-table tbody td { border: 0 !important; }
+            .requisition-table .req-id-cell { display: flex; align-items: center; gap: 8px; white-space: nowrap; }
+            .requisition-table .req-id-cell input { flex: 0 0 auto; margin: 0; }
+            .requisition-table th:nth-child(5), .requisition-table td:nth-child(5) { text-align: center; }
+            .requisition-table th:last-child, .requisition-table td:last-child { text-align: right; }
+            .requisition-table td:nth-child(2), .requisition-table td:nth-child(3), .requisition-table td:nth-child(4) { overflow-wrap: anywhere; }
+            .requisition-table td:last-child { white-space: nowrap; }
+            .requisition-note { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+            @media (max-width: 900px) { .requisition-table, .requisition-table thead, .requisition-table tbody { min-width: 800px; } }
+        </style>
         <div class="panel">
             <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px;">
                 <h3 style="margin: 0;">📋 Office Requisition List (''' + str(len(requisitions)) + ''')</h3>
@@ -3525,15 +3637,16 @@ def dashboard():
             </div>
             <form id="bulkDeleteReqForm" action="/bulk_delete_requisitions" method="POST">
                 <input type="hidden" name="tab" value="requisitions">
-                <table>
+                <div class="requisition-table-wrap">
+                <table class="requisition-table">
                     <thead>
                         <tr>
-                            ''' + req_select_all_header + '''
-                            <th>ID</th>
+                            ''' + req_id_header + '''
                             <th>Employee</th>
                             <th>Request Type</th>
                             <th>Details</th>
                             <th>Status</th>
+                            <th>Note</th>
                             <th style="text-align: right;">Action</th>
                         </tr>
                     </thead>
@@ -3541,6 +3654,7 @@ def dashboard():
                         ''' + req_rows + '''
                     </tbody>
                 </table>
+                </div>
             </form>
         </div>
         ''' + add_req_modal_html + edit_req_modal_html + req_popup_js
@@ -3565,7 +3679,7 @@ def dashboard():
                   <td><span style="display:inline-block;padding:4px 9px;border-radius:20px;{status_style};font-size:11px;font-weight:700">{esc(status)}</span></td>
                   <td>{esc(u["created_at"])}</td>
                   <td><div class="user-row-menu">
-                    <button type="button" class="user-dots" onclick="toggleUserMenu({u['id']})" aria-label="User options">⋮</button>
+                    <button type="button" class="user-dots" onclick="toggleUserMenu({u['id']}, this)" aria-label="User options">⋮</button>
                     <div class="user-menu" id="userMenu{u['id']}">
                       {('<button type="button" onclick="openEditUser(' + str(u['id']) + ', this)" data-name="' + esc(u["full_name"]) + '" data-uid="' + esc(u["user_id"]) + '" data-email="' + esc(u["email"] or "") + '" data-role="' + esc(u["role"]) + '">✎ Edit Profile</button>') if perm('users', 'edit') and (is_full() or u["role"] == 'Member') else ''}
                       {('<form method="POST" action="/approve_user/' + str(u['id']) + '"><button type="submit">✓ Approve</button></form><form method="POST" action="/reject_user/' + str(u['id']) + '" onsubmit="return confirm(&quot;Reject this account?&quot;)"><button type="submit" class="reject-user-action">✕ Reject</button></form>') if perm('users', 'approve') and status == 'Pending' else ''}
@@ -3598,7 +3712,7 @@ def dashboard():
             .user-row-menu{{position:relative;display:inline-block}}
             .user-dots{{border:0;background:transparent;border-radius:6px;font-size:23px;line-height:25px;cursor:pointer;padding:3px 10px;color:#475569}}
             .user-dots:hover{{background:#eff6ff}}
-            .user-menu{{display:none;position:absolute;right:0;top:32px;min-width:155px;background:#fff;border:1px solid #e2e8f0;border-radius:8px;box-shadow:0 8px 24px #0f172a22;z-index:20;padding:5px;max-height:400px;overflow-y:auto}}
+            .user-menu{{display:none;position:fixed;left:0;right:auto;top:0;min-width:155px;background:#fff;border:1px solid #e2e8f0;border-radius:8px;box-shadow:0 8px 24px #0f172a22;z-index:9999;padding:5px;max-height:min(400px,calc(100vh - 16px));overflow-y:auto}}
             .user-menu.show{{display:block}}
             .user-menu button{{width:100%;text-align:left;padding:9px 10px;border:0;background:#fff;border-radius:5px;cursor:pointer;color:#334155;font-size:13px}}
             .user-menu button:hover{{background:#f1f5f9}}
@@ -3655,15 +3769,31 @@ def dashboard():
               document.body.style.overflow='hidden';
               document.querySelectorAll('.user-menu').forEach(m=>m.classList.remove('show'));
             }}
-            function toggleUserMenu(id){{
+            document.querySelectorAll('.user-menu').forEach(menu=>document.body.appendChild(menu));
+            function closeUserMenus(){{
+              document.querySelectorAll('.user-menu').forEach(menu=>menu.classList.remove('show'));
+            }}
+            function toggleUserMenu(id,trigger){{
               const target=document.getElementById('userMenu'+id);
-              document.querySelectorAll('.user-menu').forEach(m=>{{if(m!==target)m.classList.remove('show');}});
-              target.classList.toggle('show');
+              const wasOpen=target.classList.contains('show');
+              closeUserMenus();
+              if(wasOpen)return;
+              target.classList.add('show');
+              const rect=trigger.getBoundingClientRect();
+              const menuRect=target.getBoundingClientRect();
+              const left=Math.max(8,Math.min(rect.right-menuRect.width,window.innerWidth-menuRect.width-8));
+              const top=window.innerHeight-rect.bottom<menuRect.height+8
+                ?Math.max(8,rect.top-menuRect.height-6)
+                :rect.bottom+6;
+              target.style.left=left+'px';
+              target.style.top=top+'px';
             }}
             document.addEventListener('click',function(e){{
-              if(!e.target.closest('.user-row-menu'))document.querySelectorAll('.user-menu').forEach(m=>m.classList.remove('show'));
+              if(!e.target.closest('.user-row-menu')&&!e.target.closest('.user-menu'))closeUserMenus();
               if(e.target.classList.contains('user-modal-backdrop')){{e.target.classList.remove('show');document.body.style.overflow='';}}
             }});
+            window.addEventListener('scroll',function(e){{if(!e.target.closest||!e.target.closest('.user-menu'))closeUserMenus();}},true);
+            window.addEventListener('resize',closeUserMenus);
             document.addEventListener('keydown',function(e){{if(e.key==='Escape'){{closeUserModal();closeEditUser();}}}});
             </script>'''
     elif tab == 'recycle':
@@ -3904,7 +4034,8 @@ def dashboard():
             if request.path == '/report' and request.args.get('export') in ('csv', 'xlsx'):
                 return _report_export(report_data, request.args.get('export'))
             content_area = render_template_string(
-                REPORT_DASHBOARD_TEMPLATE, **report_data, existing_cards=cards)
+                REPORT_DASHBOARD_TEMPLATE, **report_data, existing_cards=cards,
+                invoice=_invoice_print_config())
 
     elif tab == 'settings' and not (perm('settings', 'view') or perm('fund', 'view')):
         content_area = '<div class="panel"><h3>Access denied</h3><p>You do not have permission to open Settings.</p></div>'
@@ -3919,6 +4050,21 @@ def dashboard():
             ('general','1. General / Company',[('company_name','Company name','text'),('currency_symbol','Currency symbol','text'),('date_format','Date format','text'),('rows_per_page','Default rows per page','number')]),
             ('operator','2. Operator & Recharge',[('active_operators','Active operators','json'),('default_balance','Default balance','number'),('min_balance','Minimum balance','number'),('max_balance','Maximum balance','number'),('low_balance_limit','Low balance alert','number')]),
             ('security','3. Security & Access',[('reject_remark_required','Require remark on rejection','bool'),('admin_can_add','Admin can add members','bool'),('admin_can_delete','Admin can delete members','bool'),('admin_can_approve','Admin can approve users','bool'),('hr_can_add','HR can add members','bool'),('hr_can_delete','HR can delete members','bool'),('hr_can_approve','HR can approve users','bool')]),
+            ('invoice','4. Invoice Setup',[
+                ('invoice_title','Company / Invoice Title','text'),
+                ('invoice_logo_text','Logo Text','text'),
+                ('invoice_header_text','Header Text / Subtitle','text'),
+                ('invoice_address','Address','textarea'),
+                ('invoice_phone','Phone','tel'),
+                ('invoice_email','Email','email'),
+                ('invoice_footer_note','Footer Note','textarea'),
+                ('invoice_page_size','Paper Size','invoice_page_size'),
+                ('invoice_orientation','Orientation','invoice_orientation'),
+                ('invoice_margin_top','Top Margin (mm)','margin'),
+                ('invoice_margin_right','Right Margin (mm)','margin'),
+                ('invoice_margin_bottom','Bottom Margin (mm)','margin'),
+                ('invoice_margin_left','Left Margin (mm)','margin'),
+            ]),
             ('theme','4. Page & Theme Setup',[('theme','Apply theme','select','default','obsidian','ocean','emerald','violet','sunset','rose','midnight','charcoal','forest','aurora','indigo','teal','sand','slate','opsnexus','opsdark','sky')]),
             ('activity','5. Activity Logs',[('clear-logs','Clear activity logs','post')])
         ]
@@ -3926,8 +4072,21 @@ def dashboard():
         fields=''
         for k,label,kind in section[2]:
             v=settings.get(k,DEFAULT_SETTINGS.get(k,''))
+            if k == 'invoice_title' and not v:
+                v = settings.get('company_name', 'OpsNexus')
             if kind=='bool': ctrl=f'<label><input type="checkbox" name="{k}" value="true" {"checked" if v else ""}> Enabled</label>'
             elif kind=='json': ctrl=f'<textarea name="{k}" rows="5">{esc(json.dumps(v,ensure_ascii=False,indent=2))}</textarea>'
+            elif kind=='textarea': ctrl=f'<textarea name="{k}" rows="3" maxlength="500">{esc(v)}</textarea>'
+            elif kind=='invoice_page_size':
+                ctrl = '<select name="%s">%s</select>' % (k, ''.join(
+                    '<option value="%s"%s>%s</option>' % (item, ' selected' if v == item else '', item)
+                    for item in ('A4', 'Letter')))
+            elif kind=='invoice_orientation':
+                ctrl = '<select name="%s">%s</select>' % (k, ''.join(
+                    '<option value="%s"%s>%s</option>' % (item, ' selected' if v == item else '', item.title())
+                    for item in ('portrait', 'landscape')))
+            elif kind=='margin':
+                ctrl=f'<input type="number" name="{k}" min="0" max="50" step="0.5" value="{esc(v)}">'
             else: ctrl=f'<input type="{kind}" name="{k}" value="{esc("" if kind=="password" else (", ".join(v) if isinstance(v,list) else v))}">'
             fields+=f'<div class="setting-field"><label>{esc(label)}</label>{ctrl}</div>'
         extra=''
@@ -3987,7 +4146,24 @@ def dashboard():
                 for req in requisitions:
                     _status_key = str(req['status'] or '').strip().casefold()
                     _req_status_counts[_status_key] = _req_status_counts.get(_status_key, 0) + 1
-                _section_action = (
+                _filter_action = (
+                    '<button type="button" id="filterBtn" class="section-header-action" '
+                    'aria-controls="filterCalendarBox" aria-expanded="false" '
+                    'onclick="toggleFilterCalendar(event)">🔍 Filter</button>'
+                    '<div id="filterCalendarBox" class="filter-dropdown-box">'
+                    '<h4 style="margin-top:0;font-size:14px;color:#1e293b;border-bottom:1px solid #e2e8f0;padding-bottom:6px">Filter by Date Range</h4>'
+                    '<form method="GET" action="/dashboard" style="display:flex;flex-direction:column;gap:10px">'
+                    '<input type="hidden" name="tab" value="requisitions">'
+                    '<div><label style="font-size:11px;color:#64748b;display:block">From Date</label>'
+                    '<input type="date" name="from_date" value="' + esc(from_date) + '" style="margin-top:0;padding:6px"></div>'
+                    '<div><label style="font-size:11px;color:#64748b;display:block">To Date</label>'
+                    '<input type="date" name="to_date" value="' + esc(to_date) + '" style="margin-top:0;padding:6px"></div>'
+                    '<div style="display:flex;justify-content:space-between;margin-top:5px">'
+                    '<button type="submit" style="padding:6px 12px;font-size:13px">Apply Filter</button>'
+                    '<a href="/dashboard?tab=requisitions" style="font-size:13px;color:#64748b;text-decoration:none;align-self:center">Reset</a>'
+                    '</div></form></div>'
+                )
+                _section_action = _filter_action + (
                     '<a class="section-header-action is-primary" '
                     'href="/dashboard?tab=requisitions&show_add_req=1">＋ New Requisition</a>'
                     if perm('requisitions', 'add') else ''
@@ -4173,7 +4349,7 @@ def dashboard():
         if _sopen:
             _sitems = []
             if _can_settings:
-                _sitems += [('general', 'General / Company'), ('operator', 'Operator & Recharge'), ('security', 'Security & Access')]
+                _sitems += [('general', 'General / Company'), ('operator', 'Operator & Recharge'), ('security', 'Security & Access'), ('invoice', 'Invoice Setup')]
             if _can_fund_view:
                 _sitems.append(('fund', '💼 Fund Management'))
             _cur_sec = request.args.get('section', 'general' if _can_settings else 'fund')
@@ -4241,6 +4417,27 @@ def dashboard():
 @app.route('/report')
 def report_home():
     return dashboard()
+
+
+@app.get('/settings')
+def settings_home():
+    if not session.get('logged_in'):
+        return redirect(url_for('login'))
+    section = request.args.get('section')
+    params = {'tab': 'settings'}
+    if section:
+        params['section'] = section
+    return redirect(url_for('dashboard', **params))
+
+
+@app.get('/fund-management')
+def fund_management_home():
+    if not session.get('logged_in'):
+        return redirect(url_for('login'))
+    if not perm('fund', 'view'):
+        return _deny()
+    return redirect(url_for('dashboard', tab='settings', section='fund'))
+
 
 @app.route('/api/dashboard_stats')
 @app.route('/api/dashboard-live')
@@ -5123,7 +5320,7 @@ def delete_user(user_id):
 def save_app_settings():
  if not session.get('logged_in') or not perm('settings', 'edit'): return _deny()
  d=load_settings(); sec=request.args.get('section','general')
- groups={'general':['company_name','currency_symbol','date_format','rows_per_page'],'operator':['active_operators','default_balance','min_balance','max_balance','low_balance_limit'],'security':['reject_remark_required','admin_can_add','admin_can_delete','admin_can_approve','hr_can_add','hr_can_delete','hr_can_approve'],'theme':['theme']}
+ groups={'general':['company_name','currency_symbol','date_format','rows_per_page'],'operator':['active_operators','default_balance','min_balance','max_balance','low_balance_limit'],'security':['reject_remark_required','admin_can_add','admin_can_delete','admin_can_approve','hr_can_add','hr_can_delete','hr_can_approve'],'invoice':['invoice_title','invoice_logo_text','invoice_header_text','invoice_address','invoice_phone','invoice_email','invoice_footer_note','invoice_page_size','invoice_orientation','invoice_margin_top','invoice_margin_right','invoice_margin_bottom','invoice_margin_left'],'theme':['theme']}
  bools={'allow_duplicate_phone','reject_remark_required','admin_can_add','admin_can_delete','admin_can_bulk_delete','admin_can_approve','hr_can_add','hr_can_delete','hr_can_bulk_delete','hr_can_approve','member_can_view_balance','member_can_view_logs','otp_login_enabled','notifications_enabled','requisition_notifications','low_balance_notifications','show_prepared_by','show_approved_by'}
  for k in groups.get(sec,[]):
   if k in bools:d[k]=request.form.get(k)=='true'
@@ -5132,6 +5329,22 @@ def save_app_settings():
    except ValueError:return redirect(url_for('dashboard',tab='settings',section=sec,success_msg='Error: Invalid JSON'))
   elif k=='admin_password':
    if request.form.get(k,'').strip():d[k]=request.form[k].strip()
+  elif sec=='invoice':
+   value=request.form.get(k,d.get(k,'')).strip()
+   if k=='invoice_page_size':
+    if value not in ('A4','Letter'): return redirect(url_for('dashboard',tab='settings',section=sec,success_msg='Error: Choose a valid invoice paper size.'))
+   elif k=='invoice_orientation':
+    if value not in ('portrait','landscape'): return redirect(url_for('dashboard',tab='settings',section=sec,success_msg='Error: Choose a valid invoice orientation.'))
+   elif k.startswith('invoice_margin_'):
+    if not re.fullmatch(r'\d{1,2}(?:\.\d{1,2})?',value) or float(value)>50:
+     return redirect(url_for('dashboard',tab='settings',section=sec,success_msg='Error: Margins must be between 0 and 50 mm.'))
+    value=format(float(value),'g')
+   else:
+    limits={'invoice_title':120,'invoice_logo_text':160,'invoice_header_text':200,'invoice_address':300,'invoice_phone':50,'invoice_email':120,'invoice_footer_note':500}
+    value=value[:limits[k]]
+    if k=='invoice_email' and value and not re.fullmatch(r'[^\s@]+@[^\s@]+\.[^\s@]+',value):
+     return redirect(url_for('dashboard',tab='settings',section=sec,success_msg='Error: Enter a valid invoice email address.'))
+   d[k]=value
   else:d[k]=request.form.get(k,'').strip()
  save_settings(d)
  return redirect(url_for('dashboard',tab='settings',section=sec,success_msg='Settings saved successfully!'))
@@ -5541,6 +5754,7 @@ def print_requisition(req_id):
 
     created = req['created_date'] if ('created_date' in req.keys() and req['created_date']) else '2026-11-10'
     status_color = '#10b981' if req['status'] == 'Approved' else ('#d97706' if req['status'] == 'Pending' else '#dc2626')
+    invoice = _invoice_print_config()
 
     print_template = '''
     <!DOCTYPE html>
@@ -5561,7 +5775,7 @@ def print_requisition(req_id):
             .signature-box { text-align: center; margin-top: 60px; }
             .signature-line { border-top: 1px solid #333; width: 200px; margin: auto; margin-bottom: 5px; }
 
-            @page { size: A4; margin: 0; }
+            @page { size: {{ invoice.page_size }} {{ invoice.orientation }}; margin: {{ invoice.margins }}; }
             .pad-bg { display: none; }
             .pad-top, .pad-bot { height: 0; }
             table.pad-wrap { width: 100%; border-collapse: collapse; }
@@ -5581,18 +5795,24 @@ def print_requisition(req_id):
                 .pad-bot { height: 32mm; }
                 table.pad-wrap { width: 210mm; }
                 table.pad-wrap > tbody > tr > td { padding: 0 15mm !important; }
-                .print-container .header .company-title, .sheet .head .company { display: none; }
+                body[data-custom-branding="false"] .print-container .header .company-title,
+                body[data-custom-branding="false"] .sheet .head .company { display: none; }
+                body:not([data-page-layout="A4-portrait"]) .pad-bg { display: none !important; }
             }
         </style>
     </head>
-    <body onload="window.print()">
+    <body data-page-layout="{{ invoice.page_size }}-{{ invoice.orientation }}" data-custom-branding="{{ 'true' if invoice.custom_branding else 'false' }}" onload="window.print()">
 <div class="pad-bg"><img src="/letterhead.jpg" alt=""></div>
 <table class="pad-wrap"><thead><tr><td><div class="pad-top"></div></td></tr></thead><tfoot><tr><td><div class="pad-bot"></div></td></tr></tfoot><tbody><tr><td>
         <div class="print-container">
             <div class="header">
-                <div class="company-title">OpsNexus</div>
+                <div>
+                    {% if invoice.logo_text %}<div class="logo-text">{{ invoice.logo_text }}</div>{% endif %}
+                    <div class="company-title">{{ invoice.title }}</div>
+                    <div class="invoice-contact">{% if invoice.address %}{{ invoice.address }}{% endif %}{% if invoice.phone %}<br>{{ invoice.phone }}{% endif %}{% if invoice.email %}<br>{{ invoice.email }}{% endif %}</div>
+                </div>
                 <div style="text-align: right; font-size: 13px; color: #64748b;">
-                    <div>Official Requisition Pad</div>
+                    <div>{{ invoice.header_text or 'Official Requisition Pad' }}</div>
                     <div>Date: {{ created }}</div>
                 </div>
             </div>
@@ -5640,8 +5860,8 @@ def print_requisition(req_id):
                 </div>
             </div>
             <div class="footer">
-                <div>OpsNexus Management System</div>
-                <div>System Generated Slip</div>
+                <div>{{ invoice.title }}</div>
+                <div>{{ invoice.footer_note or 'System Generated Slip' }}</div>
             </div>
         </div>
 
@@ -5654,7 +5874,7 @@ def print_requisition(req_id):
     </html>
     '''
     remark = req['remark'] if ('remark' in req.keys() and req['remark'] and req['status'] == 'Rejected') else ''
-    return render_template_string(print_template, req=req, created=created, status_color=status_color, remark=remark)
+    return render_template_string(print_template, req=req, created=created, status_color=status_color, remark=remark, invoice=invoice)
 
 @app.route('/add_requisition', methods=['POST'])
 def add_requisition():
@@ -5741,7 +5961,7 @@ REPORT_PAGE = """
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>{{ title }} - {{ month_label }}</title>
 <style>
-  @page { size: A4; margin: 14mm 12mm; }
+  @page { size: {{ invoice.page_size }} {{ invoice.orientation }}; margin: {{ invoice.margins }}; }
   * { box-sizing: border-box; }
   body { font-family: 'Segoe UI', Tahoma, Arial, sans-serif; background:var(--t-bg); margin:0; padding:20px; color:var(--t-text); }
   .toolbar { max-width:900px; margin:0 auto 14px; display:flex; flex-wrap:wrap; gap:10px; align-items:center; }
@@ -5753,6 +5973,8 @@ REPORT_PAGE = """
   .sheet { max-width:900px; margin:auto; background:var(--t-surface); padding:32px 36px; border:1px solid var(--t-border); border-radius:6px; box-shadow:0 1px 3px rgba(0,0,0,.2); }
   .head { display:flex; justify-content:space-between; align-items:flex-start; border-bottom:3px solid var(--t-accent); padding-bottom:14px; margin-bottom:16px; }
   .company { font-size:26px; font-weight:800; letter-spacing:1px; color:var(--t-accent); }
+  .logo-text { font-size:12px; font-weight:700; color:var(--t-text2); margin-bottom:3px; }
+  .brand-meta { font-size:11px; color:var(--t-text2); margin-top:3px; white-space:pre-line; }
   .sub { font-size:12px; color:var(--t-text2); text-align:right; line-height:1.6; }
   .rtitle { text-align:center; font-size:18px; font-weight:700; text-transform:uppercase; letter-spacing:1px; margin:6px 0 4px; color:var(--t-text); }
   .rmonth { text-align:center; color:var(--t-text2); font-size:14px; margin-bottom:18px; }
@@ -5772,7 +5994,7 @@ REPORT_PAGE = """
   .sign div { text-align:center; width:200px; border-top:1px solid #333; padding-top:5px; font-size:13px; font-weight:600; color:var(--t-text); }
   .foot { display:flex; justify-content:space-between; margin-top:28px; padding-top:10px; border-top:1px solid var(--t-border); font-size:11.5px; color:var(--t-text2); }
 
-  @page { size: A4; margin: 0; }
+  @page { size: {{ invoice.page_size }} {{ invoice.orientation }}; margin: {{ invoice.margins }}; }
   .pad-bg { display: none; }
   .pad-top, .pad-bot { height: 0; }
   table.pad-wrap { width: 100%; border-collapse: collapse; }
@@ -5788,14 +6010,19 @@ REPORT_PAGE = """
     html { margin: 0 !important; padding: 0 !important; background: #fff !important; } body { margin: 0 !important; padding: 0 !important; background: transparent !important; } .sheet, .print-container { background: transparent !important; }
     .pad-bg { display: block; position: fixed; left: 0; top: 0; width: 210mm; height: 297mm; z-index: -1; }
     .pad-bg img { width: 100%; height: 100%; display: block; }
+    body:not([data-page-layout="A4-portrait"]) .pad-bg { display: none !important; }
+    body:not([data-page-layout="A4-portrait"]) .pad-top,
+    body:not([data-page-layout="A4-portrait"]) .pad-bot { height: 0 !important; }
+    body:not([data-page-layout="A4-portrait"]) table.pad-wrap { width: 100%; }
+    body:not([data-page-layout="A4-portrait"]) table.pad-wrap > tbody > tr > td { padding: 0 !important; }
     .pad-top { height: 58mm; }
     .pad-bot { height: 32mm; }
     table.pad-wrap { width: 210mm; }
     table.pad-wrap > tbody > tr > td { padding: 0 15mm !important; }
-    .print-container .header .company-title, .sheet .head .company { display: none; }
+    body[data-custom-branding="false"] .sheet .head .company { display: none; }
   }
 </style></head>
-<body>
+<body data-page-layout="{{ invoice.page_size }}-{{ invoice.orientation }}" data-custom-branding="{{ 'true' if invoice.custom_branding else 'false' }}">
 <div class="toolbar">
   <a class="btn gray" href="/dashboard?tab=reports">← Back to Reports</a>
   {% if use_month %}
@@ -5807,8 +6034,13 @@ REPORT_PAGE = """
 <table class="pad-wrap"><thead><tr><td><div class="pad-top"></div></td></tr></thead><tfoot><tr><td><div class="pad-bot"></div></td></tr></tfoot><tbody><tr><td>
 <div class="sheet">
   <div class="head">
-    <div class="company">{{ company }}</div>
-    <div class="sub"><div>{{ print_header }}</div><div>Generated: {{ generated }}</div><div>By: {{ prepared_by }}</div></div>
+    <div class="brand">
+      {% if invoice.logo_text %}<div class="logo-text">{{ invoice.logo_text }}</div>{% endif %}
+      <div class="company">{{ invoice.title }}</div>
+      {% if invoice.address %}<div class="brand-meta">{{ invoice.address }}</div>{% endif %}
+      {% if invoice.phone or invoice.email %}<div class="brand-meta">{{ invoice.phone }}{% if invoice.phone and invoice.email %} · {% endif %}{{ invoice.email }}</div>{% endif %}
+    </div>
+    <div class="sub"><div>{{ invoice.header_text or print_header }}</div><div>Generated: {{ generated }}</div><div>By: {{ prepared_by }}</div></div>
   </div>
   <div class="rtitle">{{ title }}</div>
   <div class="rmonth">{{ month_label }}</div>
@@ -5827,7 +6059,7 @@ REPORT_PAGE = """
     {% if show_approved %}<div>Approved By</div>{% else %}<span></span>{% endif %}
   </div>
   {% endif %}
-  <div class="foot"><div>{{ company }} Management System</div><div>{{ print_footer }}</div></div>
+  <div class="foot"><div>{{ invoice.title }}</div><div>{{ invoice.footer_note or print_footer }}</div></div>
 </div>
 </td></tr></tbody></table>
 </body></html>
@@ -6369,8 +6601,10 @@ def _report_export(data, export_type):
 
 
 REPORT_DASHBOARD_TEMPLATE = r'''<style>
+@page{size:{{ invoice.page_size }} {{ invoice.orientation }};margin:{{ invoice.margins }}}
 .report-page{color:var(--t-text)}
-.report-filters,.report-card,.report-legacy{background:color-mix(in srgb,var(--t-surface) 86%,transparent);border:1px solid var(--t-border);border-radius:16px;backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);box-shadow:0 12px 30px rgba(0,0,0,.12)}
+.report-filters,.report-card,.report-legacy{background:color-mix(in srgb,var(--t-surface) 10%,transparent);border:1px solid var(--t-border);border-radius:16px;backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);box-shadow:none}
+.report-print-header,.report-print-footer{display:none}
 .report-filters{padding:16px;margin:0 0 20px}
 .report-filter-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;align-items:end}
 .report-filter-grid label{display:block;color:var(--t-text2);font-size:12px;font-weight:700;margin-bottom:5px}
@@ -6382,15 +6616,17 @@ REPORT_DASHBOARD_TEMPLATE = r'''<style>
 .report-card{padding:18px;min-width:0}
 .report-card h3{margin:0 0 12px;color:var(--t-accent);font-size:17px}
 .report-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(125px,1fr));gap:10px;margin-bottom:14px}
-.report-kpi{padding:11px;border:1px solid var(--t-border);border-radius:10px;background:color-mix(in srgb,var(--t-surface2) 84%,transparent)}
+.report-kpi{padding:11px;border:1px solid var(--t-border);border-radius:10px;background:color-mix(in srgb,var(--t-surface2) 10%,transparent);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}
 .report-kpi strong{display:block;color:var(--t-accent);font-size:19px}
 .report-kpi span{color:var(--t-muted);font-size:11px}
 .report-table-wrap{overflow:auto}
 .report-table{border-collapse:collapse;width:100%;min-width:560px;margin:0}
-.report-table thead tr{background:var(--t-surface2)}
+.report-table thead tr{background:color-mix(in srgb,var(--t-surface2) 10%,transparent)}
 .report-table th,.report-table td{padding:9px 10px;border-bottom:1px solid var(--t-border);color:var(--t-text);text-align:left;font-size:12.5px}
 .report-table th{color:#fff;background:transparent;font-size:11px;text-transform:uppercase;letter-spacing:.04em}
-.report-table tbody tr:nth-child(even){background:transparent}
+.report-table tbody tr{background:color-mix(in srgb,var(--t-surface) 10%,transparent)}
+.report-table tbody td{background:transparent}
+.report-table tbody tr:nth-child(even){background:color-mix(in srgb,var(--t-surface) 10%,transparent)}
 .report-table .report-print-link{color:var(--t-accent);font-weight:700}
 .report-note,.report-empty{margin:10px 0 0;color:var(--t-muted);font-size:12px}
 .report-alert{padding:10px 12px;margin-bottom:10px;border-radius:8px;background:var(--t-soft);color:var(--t-text2)}
@@ -6398,6 +6634,10 @@ REPORT_DASHBOARD_TEMPLATE = r'''<style>
 .report-legacy summary{cursor:pointer;color:var(--t-accent);font-weight:700}
 .report-legacy .report-grid{margin-top:14px}
 @media print{
+  .report-print-header{display:flex;justify-content:space-between;gap:16px;margin-bottom:12mm;padding-bottom:5mm;border-bottom:1px solid #888;color:#111}
+  .report-print-header strong{display:block;font-size:18px}
+  .report-print-header small{display:block;margin-top:3px}
+  .report-print-footer{display:block;margin-top:8mm;padding-top:3mm;border-top:1px solid #888;color:#333;font-size:10pt}
   .top-header,.sidebar,.d3-hero,.section-header-bar,.section-kpi-grid,.report-filters,.report-legacy{display:none!important}
   .app-layout{display:block!important;margin:0!important;min-height:0!important}
   .main-content{margin:0!important;padding:0!important;width:100%!important}
@@ -6408,6 +6648,13 @@ REPORT_DASHBOARD_TEMPLATE = r'''<style>
 @media(max-width:600px){.report-card{padding:13px}.report-filter-grid{grid-template-columns:1fr 1fr}}
 </style>
 <div class="report-page">
+  <div class="report-print-header">
+    <div>{% if invoice.logo_text %}<small>{{ invoice.logo_text }}</small>{% endif %}<strong>{{ invoice.title }}</strong>
+      {% if invoice.address %}<small>{{ invoice.address }}</small>{% endif %}
+      {% if invoice.phone or invoice.email %}<small>{{ invoice.phone }}{% if invoice.phone and invoice.email %} · {% endif %}{{ invoice.email }}</small>{% endif %}
+    </div>
+    <div>{{ invoice.header_text }}</div>
+  </div>
   <form class="report-filters" method="get" action="/report">
     <div class="report-filter-grid">
       <div><label for="report-type">Report type</label><select id="report-type" name="report_type">
@@ -6461,6 +6708,7 @@ REPORT_DASHBOARD_TEMPLATE = r'''<style>
   <details class="report-legacy"><summary>Existing monthly printable reports</summary>
     <div class="report-grid">{{ existing_cards|safe }}</div>
   </details>
+  <div class="report-print-footer">{{ invoice.footer_note }}</div>
 </div>'''
 
 
@@ -6485,6 +6733,7 @@ def report_view(kind):
         month_label = datetime.date.today().strftime('%B %Y')
 
     st = load_settings()
+    invoice = _invoice_print_config(st)
     cur = str(st.get('currency_symbol', '৳'))
     conn = sqlite3.connect(DB_NAME)
     conn.row_factory = sqlite3.Row
@@ -6627,6 +6876,7 @@ def report_view(kind):
         REPORT_PAGE, title=title, month=month, month_label=month_label, use_month=use_month,
         company=st.get('company_name', 'OpsNexus'), print_header=st.get('print_header', 'Official Company Report'),
         print_footer=st.get('print_footer', 'System Generated Report'),
+        invoice=invoice,
         show_prepared=st.get('show_prepared_by', True), show_approved=st.get('show_approved_by', True),
         generated=datetime.datetime.now().strftime('%d-%m-%Y %H:%M'), prepared_by=session.get('name', ''),
         cards=cards, sections=sections)
@@ -6741,15 +6991,6 @@ def access_control_reset():
 # FUND MANAGEMENT page (Settings > Fund Management)
 # ===========================================================================
 FM_CSS = '''<style>
-.fm-hero{position:relative;overflow:hidden;border-radius:16px;padding:26px 28px;margin-bottom:20px;color:#fff;background:linear-gradient(135deg,var(--t-accent,#2563eb),#0891b2);box-shadow:0 18px 40px -18px rgba(37,99,235,.6)}
-.fm-hero::after{content:"";position:absolute;right:-50px;top:-60px;width:220px;height:220px;border-radius:50%;background:radial-gradient(circle,rgba(255,255,255,.28),transparent 70%)}
-.fm-hero .l{font-size:12px;letter-spacing:1.2px;text-transform:uppercase;opacity:.85;font-weight:700}
-.fm-hero .v{font-size:38px;font-weight:800;margin:6px 0 14px;letter-spacing:.5px}
-.fm-hero .v.neg{color:#fecaca}
-.fm-mini{display:flex;gap:12px;flex-wrap:wrap;position:relative;z-index:1}
-.fm-mini div{background:rgba(255,255,255,.16);border:1px solid rgba(255,255,255,.25);border-radius:10px;padding:8px 14px;font-size:12px}
-.fm-mini b{display:block;font-size:16px;margin-top:2px}
-.fm-hero a.fm-rep{position:relative;z-index:1;display:inline-block;margin-top:14px;background:#fff;color:#0f172a;text-decoration:none;font-weight:700;font-size:13px;padding:9px 16px;border-radius:8px}
 .fm-form{display:grid;grid-template-columns:1fr 1fr 1.4fr 1fr;gap:12px;align-items:end}
 .fm-form label{font-size:12px;font-weight:600;color:#64748b;display:block}
 .fm-form .full{grid-column:1/-1}
@@ -6765,12 +7006,6 @@ def build_fund_page():
         return '<div class="panel"><h3>Access denied</h3><p>You do not have permission to open Fund Management.</p></div>'
     conn = sqlite3.connect(DB_NAME)
     conn.row_factory = sqlite3.Row
-    balance = fund_balance(conn)
-    month = bd_now().strftime('%Y-%m')
-    m_in = conn.execute("SELECT COALESCE(SUM(amount),0) FROM fund_ledger WHERE kind='in' AND substr(entry_date,1,7)=?", (month,)).fetchone()[0]
-    m_out = conn.execute("SELECT COALESCE(SUM(amount),0) FROM fund_ledger WHERE kind='out' AND substr(entry_date,1,7)=?", (month,)).fetchone()[0]
-    t_in = conn.execute("SELECT COALESCE(SUM(amount),0) FROM fund_ledger WHERE kind='in'").fetchone()[0]
-    t_out = conn.execute("SELECT COALESCE(SUM(amount),0) FROM fund_ledger WHERE kind='out'").fetchone()[0]
     rows = conn.execute("SELECT * FROM fund_ledger ORDER BY entry_date DESC, id DESC LIMIT 100").fetchall()
     conn.close()
 
@@ -6801,22 +7036,7 @@ def build_fund_page():
   </form>
 </div>'''
 
-    neg = ' neg' if balance < 0 else ''
-    return (FM_CSS + '''
-<div style="display:flex;align-items:center;gap:10px;margin-bottom:18px"><span style="font-size:25px">💼</span><div>
-  <h2 style="margin:0;color:#1e293b">Fund Management</h2>
-  <p style="margin:3px 0 0;color:#64748b;font-size:13px">How much money you hold in the fund, what came in and what went out.</p></div></div>
-<div class="fm-hero">
-  <div class="l">Total balance in fund</div>
-  <div class="v''' + neg + '''">৳''' + str(balance) + '''</div>
-  <div class="fm-mini">
-    <div>This month received<b>৳''' + str(m_in) + '''</b></div>
-    <div>This month spent<b>৳''' + str(m_out) + '''</b></div>
-    <div>All-time received<b>৳''' + str(t_in) + '''</b></div>
-    <div>All-time spent<b>৳''' + str(t_out) + '''</b></div>
-  </div>
-  <a class="fm-rep" href="/report/fund_report">📑 Open Fund Report (monthly)</a>
-</div>''' + form_html + '''
+    return (FM_CSS + form_html + '''
 <div class="panel">
   <h3 style="margin-top:0">🧾 Fund History <span style="font-weight:400;font-size:12px;color:#64748b">(latest 100 entries)</span></h3>
   <div style="overflow-x:auto"><table><thead><tr><th>Date</th><th>Type</th><th>Amount</th><th>Source / Purpose</th><th>Note</th><th>Entered by</th></tr></thead>
