@@ -1,5 +1,6 @@
 from flask import Flask, render_template_string, request, redirect, url_for, session, jsonify, g, has_request_context, Response
 import base64
+import sqlite3
 try:
     import importlib
     LETTERHEAD_B64 = getattr(importlib.import_module("letterhead_data"), "LETTERHEAD_B64", "")
@@ -2165,39 +2166,6 @@ def send_verification_email(email, code, purpose):
             print(f'❌ Brevo delivery failed: {str(e)}')
 
     raise RuntimeError('Email delivery failed for all configured providers. Check SMTP credentials or API keys.')
-
-    if resend_key:
-        try:
-            response = requests.post(
-                'https://api.resend.com/emails',
-                headers={'Authorization': 'Bearer ' + resend_key, 'Content-Type': 'application/json'},
-                json={'from': sender, 'to': [email], 'subject': subject,
-                      'text': text, 'html': message.get_body(preferencelist=('html',)).get_content()},
-                timeout=12)
-            response.raise_for_status()
-            return
-        except requests.RequestException:
-            app.logger.exception('Resend delivery failed for verification email.')
-            failures.append('Resend')
-
-    if brevo_key:
-        try:
-            response = requests.post(
-                'https://api.brevo.com/v3/smtp/email',
-                headers={'api-key': brevo_key, 'Content-Type': 'application/json'},
-                json={'sender': {'email': sender}, 'to': [{'email': email}],
-                      'subject': subject, 'textContent': text,
-                      'htmlContent': message.get_body(preferencelist=('html',)).get_content()},
-                timeout=12)
-            response.raise_for_status()
-            return
-        except requests.RequestException:
-            app.logger.exception('Brevo delivery failed for verification email.')
-            failures.append('Brevo')
-
-    if failures:
-        raise RuntimeError('Email delivery failed for all configured providers: ' + ', '.join(failures) + '.')
-    raise RuntimeError('Configure SMTP_EMAIL and SMTP_APP_PASSWORD or an email API key.')
 
 
 def _db():
