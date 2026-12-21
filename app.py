@@ -3910,6 +3910,9 @@ def dashboard():
         content_area = '<div class="panel"><h3>Access denied</h3><p>You do not have permission to open Settings.</p></div>'
     elif tab == 'settings' and (request.args.get('section') == 'fund' or not perm('settings', 'view')):
         content_area = build_fund_page()
+    elif tab == 'settings' and request.args.get('section') in ('theme', 'activity'):
+        _legacy_settings_tab = 'theme' if request.args.get('section') == 'theme' else 'activity_log'
+        return redirect(url_for('dashboard', tab=_legacy_settings_tab))
     elif tab == 'settings':
         settings=load_settings()
         sections=[
@@ -4170,7 +4173,7 @@ def dashboard():
         if _sopen:
             _sitems = []
             if _can_settings:
-                _sitems += [('general', 'General / Company'), ('operator', 'Operator & Recharge'), ('security', 'Security & Access'), ('theme', 'Page & Theme Setup'), ('activity', 'Activity Logs')]
+                _sitems += [('general', 'General / Company'), ('operator', 'Operator & Recharge'), ('security', 'Security & Access')]
             if _can_fund_view:
                 _sitems.append(('fund', '💼 Fund Management'))
             _cur_sec = request.args.get('section', 'general' if _can_settings else 'fund')
