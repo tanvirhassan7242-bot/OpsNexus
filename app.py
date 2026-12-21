@@ -619,8 +619,8 @@ def _build_theme_css():
                 t['text'], t['text2'], t['muted'], accent, t['hover'], t['soft']) +
             '--t-head:%s;--t-onaccent:%s;--t-input:%s;color-scheme:%s;' % (
                 t['head'], t['onaccent'], t['inp'], 'dark' if t['dark'] else 'light') +
-            '--accent-primary:%s;--accent-secondary:%s;--banner-bg:%s;--banner-border:%s;' % (
-                accent, secondary, banner, accent) +
+            '--accent-primary:%s;--accent-secondary:%s;--accent-border:color-mix(in srgb,%s 20%%,transparent);--banner-bg:%s;--banner-border:%s;' % (
+                accent, secondary, accent, banner, accent) +
             '--glow-color:%s;--card-surface:linear-gradient(165deg,%s,%s);--theme-motion:%s;' % (
                 glow, t['surface'], t['surface2'], THEME_MOTIONS.get(k, 'themeShimmer')) +
             '--bg:%s;--bg-surface:%s;--bg-surface2:%s;--border:%s;--border-in:%s;' % (
@@ -661,8 +661,8 @@ def _build_theme_css():
     rule('.profile-dropdown a.logout-btn', 'border-top-color:var(--t-border)')
     # 4) tables / forms
     rule('th,.users-table th', 'background:var(--t-surface2)!important;color:var(--t-text2)!important')
-    rule('thead tr', 'background:linear-gradient(90deg,var(--t-head),color-mix(in srgb,var(--t-head) 78%,var(--t-accent)) 50%,var(--t-head))!important')
-    rule('thead th,.users-table th', 'background:transparent!important;color:#fff!important')
+    rule('thead tr', 'background:var(--t-surface2)!important')
+    rule('thead th,.users-table th', 'background:transparent!important;color:var(--t-text)!important;border-color:var(--accent-border)!important;box-shadow:none!important')
     rule('th,td,.users-table th,.users-table td,.user-modal-head', 'border-bottom-color:var(--t-border)!important')
     rule('input:not([type=checkbox]):not([type=radio]):not([type=submit]):not([type=button]):not([type=file]):not(.invalid-field),select,textarea',
          'background:var(--t-input)!important;color:var(--t-text)!important;border-color:var(--t-inborder)')
@@ -702,7 +702,7 @@ def _build_theme_css():
 
 THEME_CSS = _build_theme_css()
 _D3_DARK = ','.join('[data-theme="%s"]' % k for k, t in THEMES.items() if t['dark'])
-D3_CSS = '<style id="d3Css">\n.d3-page{--d-acc:var(--t-accent,#2563eb);--d-hov:var(--t-hover,#1d4ed8);--d-surf:var(--t-surface,#fff);--d-surf2:var(--t-surface2,#f8fafc);--d-bord:var(--t-border,#e2e8f0);--d-text:var(--t-text,#1e293b);--d-text2:var(--t-text2,#475569);--d-muted:var(--t-muted,#64748b);--d-soft:var(--t-soft,#eff6ff);--d-head:var(--t-head,#1e293b);--d-on:var(--t-onaccent,#fff);\n--d-edge:color-mix(in srgb,var(--d-bord) 70%,#000);--d-glow:color-mix(in srgb,var(--d-acc) 50%,transparent);--d-hi:rgba(255,255,255,.9);--d-sh:rgba(15,23,42,.24);color:var(--d-text)}\nhtml:is(__DARK__) .d3-page{--d-hi:rgba(255,255,255,.09);--d-sh:rgba(0,0,0,.65);--d-edge:color-mix(in srgb,var(--d-bord) 50%,#000)}\n\n/* ---------- hero banner ---------- */\n.d3-hero{position:relative;overflow:hidden;border-radius:18px;padding:24px 28px;margin-bottom:24px;color:#fff;\nbackground:linear-gradient(135deg,var(--d-head),color-mix(in srgb,var(--d-acc) 40%,var(--d-head)) 62%,color-mix(in srgb,var(--d-acc) 68%,var(--d-head)));\nborder:1px solid color-mix(in srgb,var(--d-acc) 45%,transparent);\nbox-shadow:inset 0 1px 0 rgba(255,255,255,.2),0 7px 0 -1px color-mix(in srgb,var(--d-head) 65%,#000),0 28px 40px -22px var(--d-sh)}\n.d3-hero::before{content:"";position:absolute;inset:0;background-image:linear-gradient(rgba(255,255,255,.08) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.08) 1px,transparent 1px);background-size:34px 34px;-webkit-mask-image:linear-gradient(90deg,transparent,#000 78%);mask-image:linear-gradient(90deg,transparent,#000 78%);animation:d3Grid 22s linear infinite}\n.d3-hero::after{content:"";position:absolute;right:-70px;top:-90px;width:270px;height:270px;border-radius:50%;background:radial-gradient(circle,color-mix(in srgb,var(--d-acc) 70%,#fff) 0,transparent 68%);opacity:.5;animation:d3Pulse 5s ease-in-out infinite}\n.d3-hero-in{position:relative;z-index:1;display:flex;align-items:center;gap:18px;flex-wrap:wrap;perspective:600px}\n.d3-ico{width:58px;height:58px;border-radius:17px;display:flex;align-items:center;justify-content:center;font-size:29px;flex:none;\nbackground:linear-gradient(145deg,rgba(255,255,255,.28),rgba(255,255,255,.06));border:1px solid rgba(255,255,255,.4);\nbox-shadow:0 6px 0 rgba(0,0,0,.35),0 0 26px var(--d-glow),inset 0 1px 0 rgba(255,255,255,.45);transform:rotateX(12deg) rotateY(-14deg);animation:d3Float 4s ease-in-out infinite}\nhtml .d3-hero h2{margin:0;font-size:23px;color:#fff!important;letter-spacing:.3px;text-shadow:0 2px 0 rgba(0,0,0,.25)}\nhtml .d3-hero p{margin:5px 0 0;font-size:13px;color:rgba(255,255,255,.78)!important;max-width:640px;line-height:1.5}\nhtml .d3-hero p b{color:#fff}\n.d3-badge{margin-left:auto;display:flex;align-items:center;gap:8px;font-size:11.5px;font-weight:800;letter-spacing:1px;text-transform:uppercase;color:#fff;background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.38);padding:7px 14px;border-radius:20px;box-shadow:0 3px 0 rgba(0,0,0,.28),inset 0 1px 0 rgba(255,255,255,.3)}\n.d3-badge i{width:8px;height:8px;border-radius:50%;background:#4ade80;box-shadow:0 0 10px #4ade80;animation:d3Blink 1.4s infinite}\n\n/* ---------- 3D slabs (cards / panels) ---------- */\nhtml .d3-page :is(.d3-card,.panel,.users-card,.settings-form,.metric-card,.report-folder){\nbackground:linear-gradient(165deg,var(--d-surf),var(--d-surf2))!important;border:1px solid var(--d-bord)!important;border-radius:16px!important;color:var(--d-text);\nbox-shadow:inset 0 1px 0 var(--d-hi),0 5px 0 var(--d-edge),0 26px 34px -20px var(--d-sh)!important}\nhtml .d3-page :is(.metric-card,.report-folder){transition:transform .2s ease,box-shadow .25s ease}\nhtml .d3-page .metric-card:hover{transform:translateY(-3px)}\n.d3-tilt{animation-fill-mode:backwards!important;transform-style:preserve-3d;transition:transform .16s ease-out,box-shadow .25s ease;will-change:transform}\n.d3-tilt .rf-icon,.d3-tilt .ac-mico,.d3-tilt .ac-ring{transform:translateZ(26px)}\nhtml .d3-page .report-folder:hover{box-shadow:inset 0 1px 0 var(--d-hi),0 8px 0 var(--d-edge),0 34px 40px -20px var(--d-sh),0 0 0 2px var(--d-glow)!important}\nhtml .d3-page .rf-icon{filter:drop-shadow(0 8px 6px var(--d-sh))}\nhtml .d3-page .rf-num{box-shadow:0 3px 0 rgba(0,0,0,.28)}\nhtml .d3-page :is(.metric-icon){box-shadow:0 4px 0 rgba(0,0,0,.18),inset 0 1px 0 rgba(255,255,255,.5)}\n\n/* ---------- toolbars ---------- */\nhtml .d3-page :is(.d3-toolbar,.users-toolbar){display:flex;justify-content:flex-end;align-items:center;gap:10px;padding:12px 18px!important;margin-bottom:24px!important;border-radius:16px!important;\nbackground:linear-gradient(165deg,var(--d-surf),var(--d-surf2))!important;border:1px solid var(--d-bord);box-shadow:inset 0 1px 0 var(--d-hi),0 5px 0 var(--d-edge),0 22px 30px -20px var(--d-sh)}\n.d3-toolbar>div{display:flex;gap:10px;align-items:center;flex-wrap:wrap}\n\n/* ---------- 3D buttons ---------- */\nhtml .d3-page :is(button:not([style*="background"]),.d3-toolbar a,.d3-toolbar button):not(.user-dots):not(.dropbtn):not(.user-modal-close):not(.ac-all):not(.ac-reset):not(.user-menu button):not(.user-cancel-btn){\nbackground:linear-gradient(180deg,color-mix(in srgb,var(--d-acc) 82%,#fff),var(--d-acc))!important;color:var(--d-on)!important;border:0;border-radius:10px;\nbox-shadow:0 4px 0 var(--d-hov),0 12px 18px -8px var(--d-glow);transition:transform .12s ease,box-shadow .12s ease,filter .15s}\nhtml .d3-page :is(button:not([style*="background"]),.d3-toolbar a,.d3-toolbar button):not(.user-dots):not(.dropbtn):not(.user-modal-close):not(.ac-all):not(.ac-reset):not(.user-menu button):not(.user-cancel-btn):hover{filter:brightness(1.07);transform:translateY(-1px)}\nhtml .d3-page :is(button:not([style*="background"]),.d3-toolbar a,.d3-toolbar button):not(.user-dots):not(.dropbtn):not(.user-modal-close):not(.ac-all):not(.ac-reset):not(.user-menu button):not(.user-cancel-btn):active{transform:translateY(3px);box-shadow:0 1px 0 var(--d-hov)}\nhtml .d3-page .btn-danger{background:linear-gradient(180deg,#f87171,#dc2626)!important;color:#fff!important;box-shadow:0 4px 0 #991b1b,0 12px 18px -8px rgba(220,38,38,.5)}\nhtml .d3-page :is(.user-cancel-btn){background:linear-gradient(180deg,var(--d-surf),var(--d-surf2))!important;color:var(--d-text2)!important;box-shadow:0 4px 0 var(--d-edge);border:1px solid var(--d-bord)!important;border-radius:10px}\nhtml .d3-page :is(.dropbtn,.user-dots){border-radius:9px;box-shadow:0 3px 0 var(--d-edge)}\nhtml .d3-page :is(.dropbtn,.user-dots):active{transform:translateY(2px);box-shadow:0 1px 0 var(--d-edge)}\n\n/* ---------- 3D table rows ---------- */\nhtml .d3-page table{border-collapse:separate!important;border-spacing:0 10px!important}\nhtml .d3-page thead th{background:linear-gradient(180deg,var(--d-surf),var(--d-surf2))!important;color:var(--d-text2)!important;border:1px solid var(--d-bord)!important;border-left:0!important;border-right:0!important;box-shadow:0 3px 0 var(--d-edge);text-transform:uppercase;font-size:11.5px;letter-spacing:.6px}\nhtml .d3-page thead th:first-child{border-left:1px solid var(--d-bord)!important;border-radius:12px 0 0 12px}\nhtml .d3-page thead th:last-child{border-right:1px solid var(--d-bord)!important;border-radius:0 12px 12px 0}\nhtml .d3-page tbody td{background:var(--d-surf)!important;border:0!important;border-top:1px solid var(--d-bord)!important;border-bottom:1px solid var(--d-bord)!important;box-shadow:0 4px 0 var(--d-edge);transition:background .15s}\nhtml .d3-page tbody td:first-child{border-left:1px solid var(--d-bord)!important;border-radius:12px 0 0 12px}\nhtml .d3-page tbody td:last-child{border-right:1px solid var(--d-bord)!important;border-radius:0 12px 12px 0}\nhtml .d3-page tbody tr{transition:transform .15s ease}\nhtml .d3-page tbody tr:hover{transform:translateY(-2px)}\nhtml .d3-page tbody tr:hover td{background:var(--d-soft)!important}\n\n/* ---------- inputs / settings ---------- */\nhtml .d3-page :is(input:not([type=checkbox]):not([type=radio]),select,textarea){border-radius:10px;box-shadow:inset 0 2px 4px rgba(0,0,0,.12),0 1px 0 var(--d-hi)}\nhtml .d3-page .settings-form h3{padding-bottom:12px;border-bottom:2px solid var(--d-bord)}\nhtml .d3-page .settings-extra a{display:inline-block;padding:8px 14px;border-radius:10px;font-weight:700;text-decoration:none;color:var(--d-acc);background:linear-gradient(180deg,var(--d-surf),var(--d-surf2));border:1px solid var(--d-bord);box-shadow:0 3px 0 var(--d-edge);margin:0 6px 6px 0}\nhtml .d3-page .settings-extra a:active{transform:translateY(2px);box-shadow:0 1px 0 var(--d-edge)}\n\n\n/* ---------- modals / popups / forms : 3D layers ---------- */\nhtml .d3-page :is(#editBalanceModal,#addReqModal,#editReqModal)>div,html .d3-page .user-modal,html .d3-page #addMemberModal,html .d3-page .filter-dropdown-box{\nbackground:linear-gradient(165deg,var(--d-surf),var(--d-surf2))!important;border:1px solid var(--d-bord)!important;border-radius:20px!important;\nbox-shadow:inset 0 1px 0 var(--d-hi),0 8px 0 var(--d-edge),0 44px 60px -22px rgba(0,0,0,.6)!important}\nhtml .d3-page :is(#editBalanceModal,#addReqModal,#editReqModal)>div,html .d3-page .user-modal{animation:d3ModalIn .38s cubic-bezier(.2,.9,.3,1.15) backwards;transform-origin:50% 100%}\nhtml .d3-page :is(#editBalanceModal,#addReqModal,#editReqModal,.user-modal-backdrop){backdrop-filter:blur(5px);-webkit-backdrop-filter:blur(5px)}\nhtml .d3-page #addMemberModal{border-radius:16px!important;box-shadow:inset 0 1px 0 var(--d-hi),0 5px 0 var(--d-edge),0 26px 34px -20px var(--d-sh)!important}\nhtml .d3-page .user-modal-head{background:linear-gradient(180deg,var(--d-surf2),transparent);border-bottom:2px solid var(--d-bord)!important}\nhtml .d3-page :is(#editBalanceModal,#addReqModal,#editReqModal)>div h3{padding-bottom:10px;border-bottom:2px solid var(--d-bord)}\nhtml .d3-page :is(.dropdown-content,.user-menu){border-radius:12px!important;box-shadow:0 4px 0 var(--d-edge),0 22px 30px -10px var(--d-sh)!important}\nhtml .d3-page :is(button,a)[style*="background"]:not(.user-dots):not(.dropbtn):not(.ac-all):not(.ac-reset):not(.user-menu button):not(.d3-toolbar *):not(.user-modal-close){border-radius:10px;box-shadow:0 4px 0 rgba(0,0,0,.3),0 12px 16px -8px rgba(0,0,0,.35);transition:transform .12s,box-shadow .12s,filter .15s}\nhtml .d3-page :is(button,a)[style*="background"]:not(.user-dots):not(.dropbtn):not(.ac-all):not(.ac-reset):not(.user-menu button):not(.d3-toolbar *):not(.user-modal-close):hover{filter:brightness(1.08);transform:translateY(-1px)}\nhtml .d3-page :is(button,a)[style*="background"]:not(.user-dots):not(.dropbtn):not(.ac-all):not(.ac-reset):not(.user-menu button):not(.d3-toolbar *):not(.user-modal-close):active{transform:translateY(3px);box-shadow:0 1px 0 rgba(0,0,0,.3)}\nhtml .d3-page .badge{box-shadow:0 2px 0 rgba(0,0,0,.18);border-radius:20px}\n/* SweetAlert popups (they live outside the page, so they read the theme variables directly) */\nhtml .swal2-popup{background:linear-gradient(165deg,var(--t-surface,#fff),var(--t-surface2,#f8fafc))!important;border:1px solid var(--t-border,#e2e8f0)!important;border-radius:22px!important;\nbox-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 8px 0 color-mix(in srgb,var(--t-border,#cbd5e1) 65%,#000),0 44px 60px -22px rgba(0,0,0,.6)!important;animation:d3ModalIn .38s cubic-bezier(.2,.9,.3,1.15) backwards}\nhtml .swal2-styled{border-radius:10px!important;box-shadow:0 4px 0 rgba(0,0,0,.3)!important;transition:transform .12s,box-shadow .12s!important}\nhtml .swal2-styled:active{transform:translateY(3px)!important;box-shadow:0 1px 0 rgba(0,0,0,.3)!important}\n@keyframes d3ModalIn{from{opacity:0;transform:perspective(900px) rotateX(16deg) translateY(34px) scale(.93)}to{opacity:1;transform:none}}\n\n@keyframes d3Grid{to{background-position:34px 34px,34px 34px}}\n@keyframes d3Pulse{50%{transform:scale(1.16);opacity:.32}}\n@keyframes d3Float{50%{transform:rotateX(12deg) rotateY(-14deg) translateY(-5px)}}\n@keyframes d3Blink{50%{opacity:.25}}\n@media (prefers-reduced-motion:reduce){.d3-page *,.d3-page *::before,.d3-page *::after{animation:none!important;transition:none!important}}\n@media(max-width:600px){.d3-hero{padding:18px}.d3-badge{margin-left:0}}\n</style>'.replace('__DARK__', _D3_DARK)
+D3_CSS = '<style id="d3Css">\n.d3-page{--d-acc:var(--t-accent,#2563eb);--d-hov:var(--t-hover,#1d4ed8);--d-surf:var(--t-surface,#fff);--d-surf2:var(--t-surface2,#f8fafc);--d-bord:var(--t-border,#e2e8f0);--d-text:var(--t-text,#1e293b);--d-text2:var(--t-text2,#475569);--d-muted:var(--t-muted,#64748b);--d-soft:var(--t-soft,#eff6ff);--d-head:var(--t-head,#1e293b);--d-on:var(--t-onaccent,#fff);\n--d-edge:color-mix(in srgb,var(--d-bord) 70%,#000);--d-glow:color-mix(in srgb,var(--d-acc) 50%,transparent);--d-hi:rgba(255,255,255,.9);--d-sh:rgba(15,23,42,.24);color:var(--d-text)}\nhtml:is(__DARK__) .d3-page{--d-hi:rgba(255,255,255,.09);--d-sh:rgba(0,0,0,.65);--d-edge:color-mix(in srgb,var(--d-bord) 50%,#000)}\n\n/* ---------- hero banner ---------- */\n.d3-hero{position:relative;overflow:hidden;border-radius:18px;padding:24px 28px;margin-bottom:24px;color:#fff;\nbackground:linear-gradient(135deg,var(--d-head),color-mix(in srgb,var(--d-acc) 40%,var(--d-head)) 62%,color-mix(in srgb,var(--d-acc) 68%,var(--d-head)));\nborder:1px solid color-mix(in srgb,var(--d-acc) 45%,transparent);\nbox-shadow:inset 0 1px 0 rgba(255,255,255,.2),0 7px 0 -1px color-mix(in srgb,var(--d-head) 65%,#000),0 28px 40px -22px var(--d-sh)}\n.d3-hero::before{content:"";position:absolute;inset:0;background-image:linear-gradient(rgba(255,255,255,.08) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.08) 1px,transparent 1px);background-size:34px 34px;-webkit-mask-image:linear-gradient(90deg,transparent,#000 78%);mask-image:linear-gradient(90deg,transparent,#000 78%);animation:d3Grid 22s linear infinite}\n.d3-hero::after{content:"";position:absolute;right:-70px;top:-90px;width:270px;height:270px;border-radius:50%;background:radial-gradient(circle,color-mix(in srgb,var(--d-acc) 70%,#fff) 0,transparent 68%);opacity:.5;animation:d3Pulse 5s ease-in-out infinite}\n.d3-hero-in{position:relative;z-index:1;display:flex;align-items:center;gap:18px;flex-wrap:wrap;perspective:600px}\n.d3-ico{width:58px;height:58px;border-radius:17px;display:flex;align-items:center;justify-content:center;font-size:29px;flex:none;\nbackground:linear-gradient(145deg,rgba(255,255,255,.28),rgba(255,255,255,.06));border:1px solid rgba(255,255,255,.4);\nbox-shadow:0 6px 0 rgba(0,0,0,.35),0 0 26px var(--d-glow),inset 0 1px 0 rgba(255,255,255,.45);transform:rotateX(12deg) rotateY(-14deg);animation:d3Float 4s ease-in-out infinite}\nhtml .d3-hero h2{margin:0;font-size:23px;color:#fff!important;letter-spacing:.3px;text-shadow:0 2px 0 rgba(0,0,0,.25)}\nhtml .d3-hero p{margin:5px 0 0;font-size:13px;color:rgba(255,255,255,.78)!important;max-width:640px;line-height:1.5}\nhtml .d3-hero p b{color:#fff}\n.d3-badge{margin-left:auto;display:flex;align-items:center;gap:8px;font-size:11.5px;font-weight:800;letter-spacing:1px;text-transform:uppercase;color:#fff;background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.38);padding:7px 14px;border-radius:20px;box-shadow:0 3px 0 rgba(0,0,0,.28),inset 0 1px 0 rgba(255,255,255,.3)}\n.d3-badge i{width:8px;height:8px;border-radius:50%;background:#4ade80;box-shadow:0 0 10px #4ade80;animation:d3Blink 1.4s infinite}\n\n/* ---------- 3D slabs (cards / panels) ---------- */\nhtml .d3-page :is(.d3-card,.panel,.users-card,.settings-form,.metric-card,.report-folder){\nbackground:linear-gradient(165deg,var(--d-surf),var(--d-surf2))!important;border:1px solid var(--d-bord)!important;border-radius:16px!important;color:var(--d-text);\nbox-shadow:inset 0 1px 0 var(--d-hi),0 5px 0 var(--d-edge),0 26px 34px -20px var(--d-sh)!important}\nhtml .d3-page :is(.metric-card,.report-folder){transition:transform .2s ease,box-shadow .25s ease}\nhtml .d3-page .metric-card:hover{transform:translateY(-3px)}\n.d3-tilt{animation-fill-mode:backwards!important;transform-style:preserve-3d;transition:transform .16s ease-out,box-shadow .25s ease;will-change:transform}\n.d3-tilt .rf-icon,.d3-tilt .ac-mico,.d3-tilt .ac-ring{transform:translateZ(26px)}\nhtml .d3-page .report-folder:hover{box-shadow:inset 0 1px 0 var(--d-hi),0 8px 0 var(--d-edge),0 34px 40px -20px var(--d-sh),0 0 0 2px var(--d-glow)!important}\nhtml .d3-page .rf-icon{filter:drop-shadow(0 8px 6px var(--d-sh))}\nhtml .d3-page .rf-num{box-shadow:0 3px 0 rgba(0,0,0,.28)}\nhtml .d3-page :is(.metric-icon){box-shadow:0 4px 0 rgba(0,0,0,.18),inset 0 1px 0 rgba(255,255,255,.5)}\n\n/* ---------- toolbars ---------- */\nhtml .d3-page :is(.d3-toolbar,.users-toolbar){display:flex;justify-content:flex-end;align-items:center;gap:10px;padding:12px 18px!important;margin-bottom:24px!important;border-radius:16px!important;\nbackground:var(--d-surf)!important;border:1px solid var(--accent-border);box-shadow:none}\n.d3-toolbar>div{display:flex;gap:10px;align-items:center;flex-wrap:wrap}\n\n/* ---------- 3D buttons ---------- */\nhtml .d3-page :is(button:not([style*="background"]),.d3-toolbar a,.d3-toolbar button):not(.user-dots):not(.dropbtn):not(.user-modal-close):not(.ac-all):not(.ac-reset):not(.user-menu button):not(.user-cancel-btn){\nbackground:linear-gradient(180deg,color-mix(in srgb,var(--d-acc) 82%,#fff),var(--d-acc))!important;color:var(--d-on)!important;border:0;border-radius:10px;\nbox-shadow:0 4px 0 var(--d-hov),0 12px 18px -8px var(--d-glow);transition:transform .12s ease,box-shadow .12s ease,filter .15s}\nhtml .d3-page :is(button:not([style*="background"]),.d3-toolbar a,.d3-toolbar button):not(.user-dots):not(.dropbtn):not(.user-modal-close):not(.ac-all):not(.ac-reset):not(.user-menu button):not(.user-cancel-btn):hover{filter:brightness(1.07);transform:translateY(-1px)}\nhtml .d3-page :is(button:not([style*="background"]),.d3-toolbar a,.d3-toolbar button):not(.user-dots):not(.dropbtn):not(.user-modal-close):not(.ac-all):not(.ac-reset):not(.user-menu button):not(.user-cancel-btn):active{transform:translateY(3px);box-shadow:0 1px 0 var(--d-hov)}\nhtml .d3-page .btn-danger{background:linear-gradient(180deg,#f87171,#dc2626)!important;color:#fff!important;box-shadow:0 4px 0 #991b1b,0 12px 18px -8px rgba(220,38,38,.5)}\nhtml .d3-page :is(.user-cancel-btn){background:linear-gradient(180deg,var(--d-surf),var(--d-surf2))!important;color:var(--d-text2)!important;box-shadow:0 4px 0 var(--d-edge);border:1px solid var(--d-bord)!important;border-radius:10px}\nhtml .d3-page :is(.dropbtn,.user-dots){border-radius:9px;box-shadow:0 3px 0 var(--d-edge)}\nhtml .d3-page :is(.dropbtn,.user-dots):active{transform:translateY(2px);box-shadow:0 1px 0 var(--d-edge)}\n\n/* ---------- 3D table rows ---------- */\nhtml .d3-page table{border-collapse:separate!important;border-spacing:0 10px!important}\nhtml .d3-page thead th{background:linear-gradient(180deg,var(--d-surf),var(--d-surf2))!important;color:var(--d-text2)!important;border:1px solid var(--d-bord)!important;border-left:0!important;border-right:0!important;box-shadow:0 3px 0 var(--d-edge);text-transform:uppercase;font-size:11.5px;letter-spacing:.6px}\nhtml .d3-page thead th:first-child{border-left:1px solid var(--d-bord)!important;border-radius:12px 0 0 12px}\nhtml .d3-page thead th:last-child{border-right:1px solid var(--d-bord)!important;border-radius:0 12px 12px 0}\nhtml .d3-page tbody td{background:var(--d-surf)!important;border:0!important;border-top:1px solid var(--d-bord)!important;border-bottom:1px solid var(--d-bord)!important;box-shadow:0 4px 0 var(--d-edge);transition:background .15s}\nhtml .d3-page tbody td:first-child{border-left:1px solid var(--d-bord)!important;border-radius:12px 0 0 12px}\nhtml .d3-page tbody td:last-child{border-right:1px solid var(--d-bord)!important;border-radius:0 12px 12px 0}\nhtml .d3-page tbody tr{transition:transform .15s ease}\nhtml .d3-page tbody tr:hover{transform:translateY(-2px)}\nhtml .d3-page tbody tr:hover td{background:var(--d-soft)!important}\n\n/* ---------- inputs / settings ---------- */\nhtml .d3-page :is(input:not([type=checkbox]):not([type=radio]),select,textarea){border-radius:10px;box-shadow:inset 0 2px 4px rgba(0,0,0,.12),0 1px 0 var(--d-hi)}\nhtml .d3-page .settings-form h3{padding-bottom:12px;border-bottom:2px solid var(--d-bord)}\nhtml .d3-page .settings-extra a{display:inline-block;padding:8px 14px;border-radius:10px;font-weight:700;text-decoration:none;color:var(--d-acc);background:linear-gradient(180deg,var(--d-surf),var(--d-surf2));border:1px solid var(--d-bord);box-shadow:0 3px 0 var(--d-edge);margin:0 6px 6px 0}\nhtml .d3-page .settings-extra a:active{transform:translateY(2px);box-shadow:0 1px 0 var(--d-edge)}\n\n\n/* ---------- modals / popups / forms : 3D layers ---------- */\nhtml .d3-page :is(#editBalanceModal,#addReqModal,#editReqModal)>div,html .d3-page .user-modal,html .d3-page #addMemberModal,html .d3-page .filter-dropdown-box{\nbackground:linear-gradient(165deg,var(--d-surf),var(--d-surf2))!important;border:1px solid var(--d-bord)!important;border-radius:20px!important;\nbox-shadow:inset 0 1px 0 var(--d-hi),0 8px 0 var(--d-edge),0 44px 60px -22px rgba(0,0,0,.6)!important}\nhtml .d3-page :is(#editBalanceModal,#addReqModal,#editReqModal)>div,html .d3-page .user-modal{animation:d3ModalIn .38s cubic-bezier(.2,.9,.3,1.15) backwards;transform-origin:50% 100%}\nhtml .d3-page :is(#editBalanceModal,#addReqModal,#editReqModal,.user-modal-backdrop){backdrop-filter:blur(5px);-webkit-backdrop-filter:blur(5px)}\nhtml .d3-page #addMemberModal{border-radius:16px!important;box-shadow:inset 0 1px 0 var(--d-hi),0 5px 0 var(--d-edge),0 26px 34px -20px var(--d-sh)!important}\nhtml .d3-page .user-modal-head{background:linear-gradient(180deg,var(--d-surf2),transparent);border-bottom:2px solid var(--d-bord)!important}\nhtml .d3-page :is(#editBalanceModal,#addReqModal,#editReqModal)>div h3{padding-bottom:10px;border-bottom:2px solid var(--d-bord)}\nhtml .d3-page :is(.dropdown-content,.user-menu){border-radius:12px!important;box-shadow:0 4px 0 var(--d-edge),0 22px 30px -10px var(--d-sh)!important}\nhtml .d3-page :is(button,a)[style*="background"]:not(.user-dots):not(.dropbtn):not(.ac-all):not(.ac-reset):not(.user-menu button):not(.d3-toolbar *):not(.user-modal-close){border-radius:10px;box-shadow:0 4px 0 rgba(0,0,0,.3),0 12px 16px -8px rgba(0,0,0,.35);transition:transform .12s,box-shadow .12s,filter .15s}\nhtml .d3-page :is(button,a)[style*="background"]:not(.user-dots):not(.dropbtn):not(.ac-all):not(.ac-reset):not(.user-menu button):not(.d3-toolbar *):not(.user-modal-close):hover{filter:brightness(1.08);transform:translateY(-1px)}\nhtml .d3-page :is(button,a)[style*="background"]:not(.user-dots):not(.dropbtn):not(.ac-all):not(.ac-reset):not(.user-menu button):not(.d3-toolbar *):not(.user-modal-close):active{transform:translateY(3px);box-shadow:0 1px 0 rgba(0,0,0,.3)}\nhtml .d3-page .badge{box-shadow:0 2px 0 rgba(0,0,0,.18);border-radius:20px}\n/* SweetAlert popups (they live outside the page, so they read the theme variables directly) */\nhtml .swal2-popup{background:linear-gradient(165deg,var(--t-surface,#fff),var(--t-surface2,#f8fafc))!important;border:1px solid var(--t-border,#e2e8f0)!important;border-radius:22px!important;\nbox-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 8px 0 color-mix(in srgb,var(--t-border,#cbd5e1) 65%,#000),0 44px 60px -22px rgba(0,0,0,.6)!important;animation:d3ModalIn .38s cubic-bezier(.2,.9,.3,1.15) backwards}\nhtml .swal2-styled{border-radius:10px!important;box-shadow:0 4px 0 rgba(0,0,0,.3)!important;transition:transform .12s,box-shadow .12s!important}\nhtml .swal2-styled:active{transform:translateY(3px)!important;box-shadow:0 1px 0 rgba(0,0,0,.3)!important}\n@keyframes d3ModalIn{from{opacity:0;transform:perspective(900px) rotateX(16deg) translateY(34px) scale(.93)}to{opacity:1;transform:none}}\n\n@keyframes d3Grid{to{background-position:34px 34px,34px 34px}}\n@keyframes d3Pulse{50%{transform:scale(1.16);opacity:.32}}\n@keyframes d3Float{50%{transform:rotateX(12deg) rotateY(-14deg) translateY(-5px)}}\n@keyframes d3Blink{50%{opacity:.25}}\n@media (prefers-reduced-motion:reduce){.d3-page *,.d3-page *::before,.d3-page *::after{animation:none!important;transition:none!important}}\n@media(max-width:600px){.d3-hero{padding:18px}.d3-badge{margin-left:0}}\n</style>'.replace('__DARK__', _D3_DARK)
 D3_JS = "<script>(function(){\nif(window.__d3tilt)return;window.__d3tilt=1;\nvar mq=function(q){return window.matchMedia&&window.matchMedia(q).matches};\nif(mq('(prefers-reduced-motion:reduce)')||mq('(hover:none)'))return;\ndocument.addEventListener('mousemove',function(e){\n  var el=e.target.closest?e.target.closest('.d3-tilt'):null; if(!el)return;\n  var r=el.getBoundingClientRect(),x=(e.clientX-r.left)/r.width-.5,y=(e.clientY-r.top)/r.height-.5;\n  el.style.transform='perspective(900px) rotateX('+(-y*6).toFixed(2)+'deg) rotateY('+(x*8).toFixed(2)+'deg) translateY(-4px)';\n},{passive:true});\ndocument.addEventListener('mouseout',function(e){\n  var el=e.target.closest?e.target.closest('.d3-tilt'):null;\n  if(el&&!el.contains(e.relatedTarget))el.style.transform='';\n});\n})();</script>"
 
 
@@ -739,19 +739,19 @@ html .d3-page .d3-hero .d3-toolbar{
 html .d3-page .d3-hero .d3-toolbar a,
 html .d3-page .d3-hero .d3-toolbar button{
   padding:10px 16px;
-  border:1px solid var(--accent-secondary)!important;
+  border:1px solid var(--accent-border)!important;
   border-radius:9px;
-  background:linear-gradient(180deg,var(--accent-secondary),var(--accent-primary))!important;
-  color:var(--t-onaccent)!important;
+  background:var(--t-surface2)!important;
+  color:var(--accent-secondary)!important;
   font-weight:700;
   text-decoration:none;
-  box-shadow:0 4px 0 var(--d-hov),0 12px 18px -8px var(--glow-color)!important;
+  box-shadow:none!important;
 }
 html #addMemberBannerButton{
-  background:linear-gradient(180deg,var(--accent-secondary),var(--accent-primary))!important;
-  color:var(--t-onaccent)!important;
-  border:1px solid var(--accent-secondary)!important;
-  box-shadow:0 4px 0 var(--d-hov),0 12px 18px -8px var(--glow-color)!important;
+  background:var(--t-surface2)!important;
+  color:var(--accent-secondary)!important;
+  border:1px solid var(--accent-border)!important;
+  box-shadow:none!important;
 }
 </style>'''
 
@@ -761,10 +761,23 @@ html .d3-page .d3-hero{background:var(--banner-bg)!important;border-color:var(--
 html .d3-page .d3-hero::before{animation:var(--theme-motion,themeShimmer) 14s ease-in-out infinite;will-change:transform,opacity}
 html .d3-page .d3-hero::after{background:radial-gradient(circle,var(--glow-color) 0%,transparent 68%)!important;will-change:transform,opacity}
 html .d3-page :is(.d3-card,.panel,.users-card,.settings-form,.metric-card,.report-folder){background:color-mix(in srgb,var(--d-surf) 84%,transparent)!important;backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px)}
-html .d3-page thead tr{background:linear-gradient(90deg,var(--t-head),color-mix(in srgb,var(--t-head) 76%,var(--accent-primary)) 50%,var(--t-head))!important}
-html .d3-page thead th{background:transparent!important;color:#fff!important;box-shadow:none!important}
-html .d3-page tbody td{background:color-mix(in srgb,var(--d-surf) 84%,transparent)!important;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
+html .d3-page thead tr{background:var(--d-surf2)!important}
+html .d3-page thead th{background:transparent!important;color:var(--d-text)!important;border-color:var(--accent-border)!important;box-shadow:none!important}
+html .d3-page tbody tr{background:var(--d-surf)!important;transition:background .15s ease}
+html .d3-page tbody td{background:transparent!important;color:var(--d-text)!important;border-top:1px solid var(--accent-border)!important;border-bottom:1px solid var(--accent-border)!important;box-shadow:none!important;backdrop-filter:none;-webkit-backdrop-filter:none}
+html .d3-page tbody td:first-child{border-left:1px solid var(--accent-border)!important}
+html .d3-page tbody td:last-child{border-right:1px solid var(--accent-border)!important}
+html .d3-page tbody tr:hover{background:var(--d-surf2)!important;transform:none!important}
+html .d3-page tbody tr:hover td{background:transparent!important}
+html[data-theme] .d3-page :is(.d3-toolbar a,#addMemberBannerButton){background:var(--d-surf2)!important;color:var(--accent-secondary)!important;border:1px solid var(--accent-border)!important;box-shadow:none!important}
+html[data-theme] .d3-page button{box-shadow:none!important}
+html[data-theme] .d3-page button:not(.btn-danger):not(.user-modal-close):not(.member-action-trigger):not(.member-action-portal button):not(.user-menu button){background:var(--d-acc)!important}
+html[data-theme] .d3-page.d3-p-employees .members-table .member-action-trigger:not(.user-dots):not(.dropbtn):not(.user-modal-close):not(.ac-all):not(.ac-reset):not(.user-menu button):not(.user-cancel-btn){background:var(--d-surf2)!important;color:var(--accent-secondary)!important;border:1px solid var(--accent-border)!important}
+html[data-theme] .d3-page :is(.btn-danger){box-shadow:none!important}
+html[data-theme] .d3-page :is(button,a)[style*="background"]{box-shadow:none!important}
 html .d3-page .d3-hero{backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px)}
+html[data-theme] .d3-page.d3-p-employees .d3-hero{background:color-mix(in srgb,var(--d-surf) 84%,transparent)!important;border:1px solid var(--accent-border)!important;box-shadow:none!important}
+html[data-theme] .d3-page.d3-p-employees .d3-hero::before,html[data-theme] .d3-page.d3-p-employees .d3-hero::after{content:none!important;display:none!important;animation:none!important;background:none!important;box-shadow:none!important}
 @keyframes themeShimmer{0%,100%{transform:translate3d(-4%,0,0) skewX(-5deg);opacity:.2}50%{transform:translate3d(4%,0,0) skewX(5deg);opacity:.56}}
 @keyframes themeGridPulse{0%,100%{transform:scale(1);opacity:.18}50%{transform:scale(1.035);opacity:.46}}
 @keyframes themeAuroraDrift{0%,100%{transform:translate3d(-1.5%,1%,0) rotate(-.6deg);opacity:.2}50%{transform:translate3d(1.5%,-1%,0) rotate(.6deg);opacity:.52}}
@@ -2264,48 +2277,70 @@ def dashboard():
     if _denied:
         content_area = '<div class="panel"><h3>Access denied</h3><p>You do not have permission to open this section. Please ask the owner for access.</p></div>'
     elif tab == 'overview':
-        # Budget/expense mapped to employees (balance/used) + fund_transactions trend
-        total_budget = total_balance
-        total_expense = total_used
-        trend_labels, trend_data = [], []
-        cat_labels, cat_data = [], []
-        bv_labels, bv_budget, bv_expense = [], [], []
-        try:
-            tconn = sqlite3.connect(DB_NAME)
-            tconn.row_factory = sqlite3.Row
-            for r in tconn.execute("SELECT entry_date, SUM(amount) AS amt FROM fund_transactions GROUP BY entry_date ORDER BY entry_date DESC LIMIT 7"):
-                trend_labels.insert(0, esc(r['entry_date']))
-                trend_data.append(int(r['amt'] or 0))
-            for emp in employees:
-                cat_labels.append(esc(emp['name']))
-                cat_data.append(int(emp['used'] or 0))
-                bv_labels.append(esc(emp['name']))
-                bv_budget.append(int(emp['balance'] or 0))
-                bv_expense.append(int(emp['used'] or 0))
-            tconn.close()
-        except Exception:
-            pass
-        if not trend_labels:
-            trend_labels, trend_data = ['--'], [0]
-        if not cat_labels:
-            cat_labels, cat_data = ['--'], [0]
-        if not bv_labels:
-            bv_labels, bv_budget, bv_expense = ['--'], [0], [0]
         content_area = '''
-      <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 18px;">
+        <style>
+          .dashboard-live-page { --dash-accent: var(--accent-primary, var(--t-accent, #10b981)); --dash-border: var(--accent-border, color-mix(in srgb, var(--dash-accent) 20%, transparent)); }
+          .dashboard-live-page .dashboard-heading { display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:18px; }
+          .dashboard-live-page .dashboard-live-controls { display:flex;align-items:center;gap:12px; }
+          .dashboard-live-page .btn-refresh { padding:7px 13px!important;border:1px solid var(--dash-border)!important;border-radius:8px!important;background:var(--t-surface2)!important;color:var(--dash-accent)!important;box-shadow:none!important;transition:transform .16s ease,background .16s ease; }
+          .dashboard-live-page .btn-refresh:hover { transform:translateY(-1px);background:var(--t-surface)!important; }
+          .dashboard-live-page .live-indicator { display:inline-flex;align-items:center;gap:7px;color:var(--t-text2);font-size:12px;white-space:nowrap; }
+          .dashboard-live-page .live-indicator::before { content:"";width:8px;height:8px;border-radius:50%;background:#22c55e;box-shadow:0 0 0 3px color-mix(in srgb,#22c55e 16%,transparent);animation:dashboard-live-pulse 1.7s ease-in-out infinite; }
+          .dashboard-live-page .live-indicator.is-error::before { background:#ef4444;box-shadow:none;animation:none; }
+          .dashboard-live-page .metrics-grid { display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-bottom:14px; }
+          .dashboard-live-page .kpi-card { min-width:0;border:1px solid var(--dash-border);border-radius:12px;transition:transform .2s ease,border-color .2s ease,box-shadow .2s ease;animation:dashboard-card-enter .5s both;animation-delay:calc(var(--card-index,0)*70ms); }
+          .dashboard-live-page .kpi-card:hover { transform:translateY(-2px);border-color:var(--dash-accent);box-shadow:0 8px 20px color-mix(in srgb,var(--dash-accent) 10%,transparent); }
+          .dashboard-live-page .kpi-icon { display:inline-flex;align-items:center;justify-content:center;flex:0 0 76px;width:76px;min-height:26px;padding:3px 8px;border-radius:999px;font-size:12px;font-weight:700;line-height:1;text-align:center;white-space:nowrap; }
+          .dashboard-live-page .kpi-val { font-variant-numeric:tabular-nums; }
+          .dashboard-live-page .dashboard-charts { display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin-bottom:14px; }
+          .dashboard-live-page .dashboard-chart-card { position:relative;height:300px;display:flex;flex-direction:column;min-width:0;margin-bottom:0;border:1px solid var(--dash-border);border-radius:12px;background:color-mix(in srgb,var(--t-surface) 88%,transparent);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);box-shadow:none; }
+          .dashboard-live-page .dashboard-chart-title { flex:0 0 auto;padding:13px 16px 10px;border-bottom:1px solid var(--dash-border);color:var(--t-text2);font-size:13px;font-weight:650; }
+          .dashboard-live-page .dashboard-chart-body { position:relative;flex:1;min-height:0;padding:12px 16px 16px; }
+          .dashboard-live-page .dashboard-svg-chart { width:100%;height:100%;min-height:0; }
+          .dashboard-live-page .dashboard-svg-chart svg { display:block;width:100%;height:100%;overflow:visible; }
+          .dashboard-live-page .dashboard-chart-area { opacity:1;animation:dashboard-area-reveal 700ms ease 100ms; }
+          .dashboard-live-page .dashboard-chart-line { filter:drop-shadow(0 1px 3px color-mix(in srgb,var(--dash-accent) 35%,transparent)); }
+          .dashboard-live-page .dashboard-chart-point { transition:r 160ms ease; }
+          .dashboard-live-page .dashboard-chart-point:hover { r:6; }
+          .dashboard-live-page .dashboard-category-slice { transition:opacity 180ms ease,stroke-width 180ms ease;cursor:pointer; }
+          .dashboard-live-page .dashboard-category-slice:hover { stroke-width:28; }
+          .dashboard-live-page .dashboard-chart-bar { transform-box:fill-box;transform-origin:center bottom;animation:dashboard-bar-rise 550ms cubic-bezier(.2,.7,.25,1) both; }
+          .dashboard-live-page .dashboard-chart-target { animation:dashboard-target-dash 5s linear infinite; }
+          .dashboard-live-page .dashboard-category-body { display:flex;align-items:center;gap:12px; }
+          .dashboard-live-page #chart-category { flex:1 1 60%;min-width:0; }
+          .dashboard-live-page .dashboard-category-legend { flex:1 1 40%;display:flex;flex-direction:column;gap:5px;max-height:100%;overflow:auto; }
+          .dashboard-live-page .dashboard-category-legend button { display:flex;align-items:center;gap:7px;width:100%;padding:4px 2px;border:0!important;background:transparent!important;color:var(--t-text2)!important;box-shadow:none!important;text-align:left;font-size:11px;cursor:pointer; }
+          .dashboard-live-page .dashboard-category-legend button:hover { color:var(--t-text)!important;transform:translateX(2px); }
+          .dashboard-live-page .dashboard-category-swatch { flex:0 0 9px;width:9px;height:9px;border-radius:50%; }
+          .dashboard-live-page .dashboard-category-label { flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap; }
+          .dashboard-live-page .dashboard-category-percent { color:var(--t-muted);font-variant-numeric:tabular-nums; }
+          .dashboard-live-page .dashboard-chart-empty { position:absolute;inset:12px 16px 16px;display:grid;place-items:center;color:var(--t-muted);font-size:13px;text-align:center; }
+          .dashboard-live-page .dashboard-chart-empty[hidden] { display:none; }
+          .dashboard-live-page .dashboard-chart-card-wide { grid-column:1/-1;height:270px; }
+          @keyframes dashboard-live-pulse { 50% { opacity:.45;transform:scale(.84); } }
+          @keyframes dashboard-area-reveal { from { opacity:0; } to { opacity:1; } }
+          @keyframes dashboard-bar-rise { from { transform:scaleY(.04);opacity:.2; } to { transform:scaleY(1);opacity:.82; } }
+          @keyframes dashboard-target-dash { to { stroke-dashoffset:-44; } }
+          @keyframes dashboard-card-enter { from { opacity:0;transform:translateY(8px); } to { opacity:1;transform:translateY(0); } }
+          @media(max-width:900px) { .dashboard-live-page .metrics-grid { grid-template-columns:repeat(2,minmax(0,1fr)); } }
+          @media(max-width:640px) { .dashboard-live-page .dashboard-heading { align-items:flex-start; } .dashboard-live-page .dashboard-live-controls { flex-wrap:wrap;justify-content:flex-end; } .dashboard-live-page .dashboard-charts { grid-template-columns:1fr; } .dashboard-live-page .dashboard-chart-card-wide { grid-column:auto; } }
+          @media(prefers-reduced-motion:reduce) { .dashboard-live-page *, .dashboard-live-page *::before { animation:none!important;transition:none!important;filter:none!important; } }
+        </style>
+        <div class="dashboard-live-page">
+        <div class="dashboard-heading">
         <div>
           <h2 style="margin: 0; color: var(--text); font-size: 20px;">Dashboard</h2>
           <p style="margin: 3px 0 0 0; color: var(--text-muted); font-size: 13px;">Live business overview</p>
         </div>
-        <div style="display: flex; gap: 8px; align-items: center;">
-          <button class="btn-refresh" style="padding: 6px 12px; background: var(--accent); color: var(--on-accent); border: none; border-radius: 6px; font-size: 12px; cursor: pointer;" title="Manual refresh">Refresh</button>
-          <span class="live-indicator" style="color: var(--warning); font-size: 12px;">Live</span>
+        <div class="dashboard-live-controls">
+          <button type="button" class="btn-refresh" title="Refresh dashboard data">Refresh</button>
+          <span class="live-indicator" role="status" aria-live="polite">Live · waiting for update</span>
         </div>
       </div>
 
       <!-- KPI cards: Active / New / Deactive / Total Users -->
       <div class="metrics-grid" style="--gap: 12px;">
-        <a class="metric-card kpi-card" href="#" style="text-decoration:none;color:inherit;">
+        <a class="metric-card kpi-card" href="#" style="--card-index:0;text-decoration:none;color:inherit;">
           <div class="kpi-wrap">
             <div class="kpi-icon" style="background: var(--accent-soft); color: var(--accent);">User</div>
             <div class="kpi-info">
@@ -2315,7 +2350,7 @@ def dashboard():
             </div>
           </div>
         </a>
-        <a class="metric-card kpi-card" href="#" style="text-decoration:none;color:inherit;">
+        <a class="metric-card kpi-card" href="#" style="--card-index:1;text-decoration:none;color:inherit;">
           <div class="kpi-wrap">
             <div class="kpi-icon" style="background: var(--primary-soft); color: var(--primary);">New</div>
             <div class="kpi-info">
@@ -2325,7 +2360,7 @@ def dashboard():
             </div>
           </div>
         </a>
-        <a class="metric-card kpi-card" href="#" style="text-decoration:none;color:inherit;">
+        <a class="metric-card kpi-card" href="#" style="--card-index:2;text-decoration:none;color:inherit;">
           <div class="kpi-wrap">
             <div class="kpi-icon" style="background: var(--warning-soft); color: var(--warning);">Deactive</div>
             <div class="kpi-info">
@@ -2335,7 +2370,7 @@ def dashboard():
             </div>
           </div>
         </a>
-        <a class="metric-card kpi-card" href="#" style="text-decoration:none;color:inherit;">
+        <a class="metric-card kpi-card" href="#" style="--card-index:3;text-decoration:none;color:inherit;">
           <div class="kpi-wrap">
             <div class="kpi-icon" style="background: var(--surface); color: var(--text);">Total</div>
             <div class="kpi-info">
@@ -2356,36 +2391,352 @@ def dashboard():
       </div>
 
       <!-- Charts row -->
-      <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 14px;">
-        <div class="panel" style="height: 300px; display: flex; flex-direction: column;">
-          <div style="color: var(--text2); font-size: 13px; font-weight: 600; padding: 12px 16px 0 16px; border-bottom: 1px solid var(--border); flex: 0 0 auto;">Expense Trend</div>
-          <div style="flex: 1; padding: 12px 16px 16px 16px;"><canvas id="chart-trend" style="width: 100%; height: 100%;"></canvas></div>
+      <div class="dashboard-charts">
+        <div class="panel dashboard-chart-card">
+          <div class="dashboard-chart-title">Expense Trend</div>
+          <div class="dashboard-chart-body"><div class="dashboard-svg-chart" id="chart-trend" role="img" aria-label="Expense trend"></div><div class="dashboard-chart-empty" hidden></div></div>
         </div>
-        <div class="panel" style="height: 300px; display: flex; flex-direction: column;">
-          <div style="color: var(--text2); font-size: 13px; font-weight: 600; padding: 12px 16px 0 16px; border-bottom: 1px solid var(--border); flex: 0 0 auto;">All Expenses By Category</div>
-          <div style="flex: 1; padding: 12px 16px 16px 16px;"><canvas id="chart-category" style="width: 100%; height: 100%;"></canvas></div>
+        <div class="panel dashboard-chart-card">
+          <div class="dashboard-chart-title">All Expenses By Category</div>
+          <div class="dashboard-chart-body dashboard-category-body"><div class="dashboard-svg-chart" id="chart-category" role="img" aria-label="Expenses by category"></div><div class="dashboard-chart-empty" hidden></div></div>
         </div>
       </div>
-      <div class="panel" style="height: 250px; display: flex; flex-direction: column;">
-        <div style="color: var(--text2); font-size: 13px; font-weight: 600; padding: 12px 16px 0 16px; border-bottom: 1px solid var(--border); flex: 0 0 auto;">Expenses Vs Budget</div>
-        <div style="flex: 1; padding: 12px 16px 16px 16px;"><canvas id="chart-budget" style="width: 100%; height: 100%;"></canvas></div>
+      <div class="panel dashboard-chart-card dashboard-chart-card-wide">
+        <div class="dashboard-chart-title">Expenses Vs Budget</div>
+        <div class="dashboard-chart-body"><div class="dashboard-svg-chart" id="chart-budget" role="img" aria-label="Expenses compared with member balances"></div><div class="dashboard-chart-empty" hidden></div></div>
       </div>
 </div>
 
       <script>
         (function(){
+          'use strict';
           var root = document.documentElement;
-          function getVar(name, fallback){ var v = getComputedStyle(root).getPropertyValue(name); return (v && v.trim()) || fallback; }
-          function palette(){ return { text: getVar('--text','#1e293b'), text2: getVar('--text2','#64748b'), muted: getVar('--text-muted','#94a3b8'), border: getVar('--border','#e2e8f1'), soft: getVar('--accent-soft','#f1f5f9'), onaccent: getVar('--on-accent','#1e293b') } }border: getVar('--border','#e2e8f1'), soft: getVar('--accent-soft','#f1f5f9'), onaccent: getVar('--on-accent','#1e293b') } }ar(--border,#cbd5e1), surface: getVar(--surface,#ffffff), c1: getVar(--chart-1,#2563eb), c2: getVar(--chart-2,#059669), c3: getVar(--chart-3,#ca8a04), c4: getVar(--chart-4,#be123c), c5: getVar(--chart-5,#0891b2) }; }
-          var p = palette(); var charts = {};
-          function hexRgba(hex, a){ var c = String(hex).replace("#",""); if(c.length===3) c = c[0]+c[0]+c[1]+c[1]+c[2]+c[2]; var r = parseInt(c.substr(0,2),16), g = parseInt(c.substr(2,2),16), b = parseInt(c.substr(4,2),16); return "rgba("+r+","+g+","+b+","+a+")"; }
-          function expand(val, n){ return Array.isArray(val)? val : (Array.isArray(n)? Array(n).fill(val) : Array((n&&n.length||1)).fill(val)); }
-          function draw(kind, labels, datasets){ p = palette(); var common = {responsive: true, maintainAspectRatio: false, plugins: {legend: {labels: {color: p.text, font: {size: 11}}, position: bottom}}, scales: {x: {ticks: {color: p.text2, font: {size: 10}}, grid: {color: p.border}}, y: {ticks: {color: p.text2, font: {size: 10}}, grid: {color: p.border}, beginAtZero: true}}; if(kind===category) common.cutout = 70%; var n = labels.length; var cfg = {type: kind, data: {labels: labels, datasets: datasets.map(function(d){ var bg = expand(d.backgroundColor, n); var bd = expand(d.borderColor, n); return Object.assign({borderWidth: 1, fill: false, tension: 0.3}, d, { backgroundColor: bg.map(function(x){ return hexRgba(x, 0.7); }), borderColor: bd.map(function(x){ return hexRgba(x, 1); }) }); })}, options: common}; var el = document.getElementById("chart-" + kind); if(!el) return; if(charts[kind]){ charts[kind].data = cfg.data; charts[kind].options = cfg.options; charts[kind].update(resize); } else { charts[kind] = new Chart(el.getContext("2d"), cfg); } }
-          function animateValue(id, start, end, dur){ var el = document.getElementById(id); if(!el) return; var startTime = null; function step(t){ if(!startTime) startTime = t; var progress = Math.min(1,(t - startTime)/dur); el.textContent = Math.floor(progress*(end-start)+start).toLocaleString(); if(progress<1) requestAnimationFrame(step); } requestAnimationFrame(step); }
-          function updateSvgRings(data){ var rings = document.querySelectorAll(".svg-ring"); var kpiVals = {active: data.active_users||0, new: data.new_users||0, deactive: data.deactive_users||0, total: data.total_employees||0}; var ringColors = {active: p.c1, new: p.c2, deactive: p.c3, total: p.c4}; rings.forEach(function(ring){ var k = ring.dataset.kpi; var target = kpiVals[k]; var circumference = Math.PI * 80; var offset = circumference - (target / Math.max(data.total_employees||1, 1) * circumference); ring.style.strokeDashoffset = Math.max(0, offset); var valEl = ring.querySelector(".svg-ring-val"); if(valEl) valEl.textContent = target; }); }
-          function fetchStats(){ fetch("/api/dashboard_stats", {headers: {"X-Requested-With": "XMLHttpRequest"}, credentials: "same-origin"}).then(function(r){ return r.json()}).then(function(r){ updateSvgRings(r); draw('trend', r.trend.labels, r.trend.data); draw('category', r.category.labels, r.category.data); draw('budget_vs_expense', r['budget_vs_expense'].labels, [\n        {data: r['budget_vs_expense'].budget, backgroundColor: ['#10B37F'], borderColor: ['#10B37F']},\n        {data: r['budget_vs_expense'].expense, backgroundColor: ['#F59E0B'], borderColor: ['#F59E0B']}\n    ]); })ion(r){ return r.json(); }).then(function(data){ animateValue("kpi-active", parseInt(document.getElementById("kpi-active").textContent)||0, data.active_users||0, 800); animateValue("kpi-new", parseInt(document.getElementById("kpi-new").textContent)||0, data.new_users||0, 800); animateValue("kpi-deactive", parseInt(document.getElementById("kpi-deactive").textContent)||0, data.deactive_users||0, 800); animateValue("kpi-total", parseInt(document.getElementById("kpi-total").textContent)||0, data.total_employees||0, 800); }).catch(function(){ }); }
-          fetchStats(); setInterval(fetchStats, 30000); new MutationObserver(function(){ fetchStats(); }).observe(root, {attributes: true, attributeFilter: [data-theme]}); if(window.matchMedia("(prefers-reduced-motion: reduce)").matches){ fetchStats(); } });
-        })
+          var currentData = null;
+          var requestPending = false;
+          var reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+          var numberFormat = new Intl.NumberFormat();
+
+          function themeColor(name, fallback) {
+            return getComputedStyle(root).getPropertyValue(name).trim() || fallback;
+          }
+          function palette() {
+            return {
+              accent: themeColor('--accent-primary', '#10b981'),
+              secondary: themeColor('--chart-2', '#34d399'),
+              warning: themeColor('--chart-3', '#f59e0b'),
+              danger: themeColor('--chart-4', '#ef4444'),
+              cyan: themeColor('--chart-5', '#38bdf8'),
+              text: themeColor('--t-text', '#e2e8f0'),
+              muted: themeColor('--t-muted', '#94a3b8'),
+              border: themeColor('--t-border', '#334155'),
+              surface: themeColor('--t-surface', '#0f172a')
+            };
+          }
+          function rgba(hex, alpha) {
+            var match = String(hex).trim().match(/^#([0-9a-f]{6})$/i);
+            if (!match) return hex;
+            var raw = match[1];
+            return 'rgba(' + parseInt(raw.slice(0, 2), 16) + ',' +
+              parseInt(raw.slice(2, 4), 16) + ',' +
+              parseInt(raw.slice(4, 6), 16) + ',' + alpha + ')';
+          }
+          function animateValue(id, rawValue) {
+            var element = document.getElementById(id);
+            if (!element) return;
+            if (rawValue === null || rawValue === undefined || !Number.isFinite(Number(rawValue))) {
+              element.textContent = '—';
+              return;
+            }
+            var end = Number(rawValue);
+            var start = Number(element.dataset.value || 0);
+            element.dataset.value = String(end);
+            if (reducedMotion || start === end) {
+              element.textContent = numberFormat.format(end);
+              return;
+            }
+            var startedAt = null;
+            function step(now) {
+              if (startedAt === null) startedAt = now;
+              var progress = Math.min(1, (now - startedAt) / 650);
+              var eased = 1 - Math.pow(1 - progress, 3);
+              element.textContent = numberFormat.format(Math.round(start + (end - start) * eased));
+              if (progress < 1) window.requestAnimationFrame(step);
+            }
+            window.requestAnimationFrame(step);
+          }
+          var svgNamespace = 'http://www.w3.org/2000/svg';
+          function svgNode(name, attributes, text) {
+            var node = document.createElementNS(svgNamespace, name);
+            Object.keys(attributes || {}).forEach(function(key) { node.setAttribute(key, attributes[key]); });
+            if (text !== undefined) node.textContent = text;
+            return node;
+          }
+          function chartContainer(id, message, hasData) {
+            var container = document.getElementById(id);
+            if (!container) return null;
+            var empty = container.parentElement.querySelector('.dashboard-chart-empty');
+            empty.textContent = message;
+            empty.hidden = hasData;
+            container.hidden = !hasData;
+            container.replaceChildren();
+            return hasData ? container : null;
+          }
+          function addSvgTitle(node, text) {
+            node.appendChild(svgNode('title', {}, text));
+            return node;
+          }
+          function chartSvg(viewBox, label) {
+            return svgNode('svg', { viewBox: viewBox, preserveAspectRatio: 'none', role: 'img', 'aria-label': label });
+          }
+          function addGrid(svg, width, left, right, top, bottom, maxValue, p) {
+            var plotHeight = bottom - top;
+            for (var i = 0; i <= 4; i++) {
+              var y = top + plotHeight * i / 4;
+              var value = maxValue * (4 - i) / 4;
+              svg.appendChild(svgNode('line', { x1: left, y1: y, x2: width - right, y2: y, stroke: p.border, 'stroke-width': 1, opacity: 0.75 }));
+              svg.appendChild(svgNode('text', { x: left - 8, y: y + 4, fill: p.muted, 'font-size': 10, 'text-anchor': 'end' }, numberFormat.format(Math.round(value))));
+            }
+          }
+          function chartMaximum(values) {
+            return values.reduce(function(maximum, value) {
+              return Math.max(maximum, Number(value) || 0);
+            }, 1);
+          }
+          function smoothPath(points) {
+            if (!points.length) return '';
+            var path = 'M ' + points[0].x + ' ' + points[0].y;
+            for (var i = 0; i < points.length - 1; i++) {
+              var previous = points[Math.max(0, i - 1)];
+              var current = points[i];
+              var next = points[i + 1];
+              var after = points[Math.min(points.length - 1, i + 2)];
+              var c1x = current.x + (next.x - previous.x) / 6;
+              var c1y = current.y + (next.y - previous.y) / 6;
+              var c2x = next.x - (after.x - current.x) / 6;
+              var c2y = next.y - (after.y - current.y) / 6;
+              path += ' C ' + c1x + ' ' + c1y + ' ' + c2x + ' ' + c2y + ' ' + next.x + ' ' + next.y;
+            }
+            return path;
+          }
+          function renderTrend(trend, p) {
+            var values = trend.data || [];
+            var labels = trend.labels || [];
+            var container = chartContainer('chart-trend', trend.empty_message || 'No expense data recorded for this period.', !!trend.has_data);
+            if (!container) return;
+            var width = 800, height = 220, left = 54, right = 18, top = 14, bottom = 184;
+            var maxValue = chartMaximum(values) * 1.12;
+            var svg = chartSvg('0 0 ' + width + ' ' + height, 'Expense trend chart');
+            addGrid(svg, width, left, right, top, bottom, maxValue, p);
+            var points = values.map(function(value, index) {
+              var x = values.length < 2 ? (left + width - right) / 2 : left + index * (width - left - right) / (values.length - 1);
+              var y = bottom - Number(value || 0) / maxValue * (bottom - top);
+              return { x: x, y: y, value: Number(value || 0), label: labels[index] || '' };
+            });
+            [0, Math.floor((labels.length - 1) / 2), labels.length - 1].forEach(function(index, position, list) {
+              if (index < 0 || (position && index === list[position - 1])) return;
+              var point = points[index];
+              if (point) svg.appendChild(svgNode('text', { x: point.x, y: 207, fill: p.muted, 'font-size': 10, 'text-anchor': position === 0 ? 'start' : position === list.length - 1 ? 'end' : 'middle' }, point.label));
+            });
+            if (points.length) {
+              var line = smoothPath(points);
+              var area = line + ' L ' + points[points.length - 1].x + ' ' + bottom + ' L ' + points[0].x + ' ' + bottom + ' Z';
+              svg.appendChild(svgNode('path', { d: area, fill: rgba(p.accent, 0.14), class: 'dashboard-chart-area' }));
+              var path = svgNode('path', { d: line, fill: 'none', stroke: p.accent, 'stroke-width': 3, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', class: 'dashboard-chart-line' });
+              svg.appendChild(path);
+              points.forEach(function(point) {
+                var marker = svgNode('circle', { cx: point.x, cy: point.y, r: 4, fill: p.surface, stroke: p.accent, 'stroke-width': 2, class: 'dashboard-chart-point', tabindex: 0 });
+                addSvgTitle(marker, point.label + ': ' + numberFormat.format(point.value));
+                svg.appendChild(marker);
+              });
+              container.appendChild(svg);
+              if (!reducedMotion) {
+                var length = path.getTotalLength();
+                path.style.strokeDasharray = length;
+                path.style.strokeDashoffset = length;
+                window.requestAnimationFrame(function() {
+                  path.style.transition = 'stroke-dashoffset 900ms ease';
+                  path.style.strokeDashoffset = 0;
+                });
+              }
+            } else {
+              container.appendChild(svg);
+            }
+          }
+          function highlightCategory(svg, index) {
+            svg.querySelectorAll('.dashboard-category-slice').forEach(function(slice, sliceIndex) {
+              slice.setAttribute('opacity', index === null || sliceIndex === index ? '1' : '0.28');
+            });
+          }
+          function renderCategory(category, p) {
+            var values = category.data || [];
+            var labels = category.labels || [];
+            var container = chartContainer('chart-category', category.empty_message || 'No expense categories recorded yet.', !!category.has_data);
+            if (!container) return;
+            container.style.display = 'flex';
+            container.style.alignItems = 'center';
+            container.style.gap = '12px';
+            var total = values.reduce(function(sum, value) { return sum + Number(value || 0); }, 0);
+            var colors = [p.accent, p.secondary, p.warning, p.cyan, p.danger, '#a78bfa', '#f472b6', '#84cc16'];
+            var svg = chartSvg('0 0 220 220', 'Expense amounts by category');
+            svg.style.flex = '1 1 58%';
+            svg.style.minWidth = '0';
+            svg.setAttribute('preserveAspectRatio', 'xMidYMid meet');
+            var centerX = 110, centerY = 110, radius = 70;
+            var circumference = 2 * Math.PI * radius;
+            svg.appendChild(svgNode('circle', { cx: centerX, cy: centerY, r: radius, fill: 'none', stroke: p.border, 'stroke-width': 24 }));
+            var offset = 0;
+            values.forEach(function(rawValue, index) {
+              var value = Number(rawValue || 0);
+              var length = total ? circumference * value / total : 0;
+              var segmentLength = Math.max(0, length - 2);
+              var slice = svgNode('circle', {
+                cx: centerX, cy: centerY, r: radius, fill: 'none', stroke: colors[index % colors.length],
+                'stroke-width': 24, 'stroke-dasharray': (reducedMotion ? segmentLength : 0) + ' ' + circumference,
+                'stroke-dashoffset': -offset, transform: 'rotate(-90 ' + centerX + ' ' + centerY + ')',
+                class: 'dashboard-category-slice', tabindex: 0
+              });
+              slice.dataset.dashArray = segmentLength + ' ' + circumference;
+              addSvgTitle(slice, labels[index] + ': ' + numberFormat.format(value) + ' (' + (total ? Math.round(value / total * 100) : 0) + '%)');
+              slice.addEventListener('mouseenter', function() { highlightCategory(svg, index); });
+              slice.addEventListener('mouseleave', function() { highlightCategory(svg, null); });
+              svg.appendChild(slice);
+              if (!reducedMotion && segmentLength) {
+                window.requestAnimationFrame(function() {
+                  slice.style.transition = 'stroke-dasharray 700ms cubic-bezier(.2,.7,.25,1), opacity 180ms ease';
+                  slice.style.strokeDasharray = slice.dataset.dashArray;
+                });
+              }
+              offset += length;
+            });
+            svg.appendChild(svgNode('text', { x: centerX, y: centerY - 2, fill: p.text, 'font-size': 16, 'font-weight': 700, 'text-anchor': 'middle' }, numberFormat.format(total)));
+            svg.appendChild(svgNode('text', { x: centerX, y: centerY + 18, fill: p.muted, 'font-size': 10, 'text-anchor': 'middle' }, 'total outflow'));
+            var legend = document.createElement('div');
+            legend.className = 'dashboard-category-legend';
+            labels.forEach(function(label, index) {
+              var value = Number(values[index] || 0);
+              var button = document.createElement('button');
+              button.type = 'button';
+              button.setAttribute('aria-label', label + ': ' + numberFormat.format(value));
+              var swatch = document.createElement('span');
+              swatch.className = 'dashboard-category-swatch';
+              swatch.style.backgroundColor = colors[index % colors.length];
+              var name = document.createElement('span');
+              name.className = 'dashboard-category-label';
+              name.textContent = label;
+              var percent = document.createElement('span');
+              percent.className = 'dashboard-category-percent';
+              percent.textContent = (total ? Math.round(value / total * 100) : 0) + '%';
+              button.append(swatch, name, percent);
+              button.addEventListener('mouseenter', function() { highlightCategory(svg, index); });
+              button.addEventListener('mouseleave', function() { highlightCategory(svg, null); });
+              legend.appendChild(button);
+            });
+            container.append(svg, legend);
+          }
+          function renderBudget(comparison, p) {
+            var labels = comparison.labels || [];
+            var budgets = comparison.budget || [];
+            var expenses = comparison.expense || [];
+            var targets = comparison.target || [];
+            var container = chartContainer('chart-budget', 'No member balance data available yet.', !!comparison.has_data);
+            if (!container) return;
+            var width = 900, height = 220, left = 58, right = 18, top = 28, bottom = 174;
+            var maxValue = chartMaximum(budgets.concat(expenses, targets)) * 1.16;
+            var svg = chartSvg('0 0 ' + width + ' ' + height, 'Allocated member balances and amounts used');
+            addGrid(svg, width, left, right, top, bottom, maxValue, p);
+            var groupWidth = (width - left - right) / labels.length;
+            var barWidth = Math.min(24, groupWidth * 0.28);
+            var targetPoints = [];
+            labels.forEach(function(label, index) {
+              var center = left + groupWidth * (index + 0.5);
+              var budget = Number(budgets[index] || 0);
+              var expense = Number(expenses[index] || 0);
+              var baseY = bottom;
+              var budgetY = bottom - budget / maxValue * (bottom - top);
+              var expenseY = bottom - expense / maxValue * (bottom - top);
+              var budgetBar = svgNode('rect', { x: center - barWidth - 2, y: budgetY, width: barWidth, height: Math.max(0, baseY - budgetY), rx: 4, fill: p.accent, opacity: 0.82, tabindex: 0, class: 'dashboard-chart-bar' });
+              budgetBar.style.animationDelay = (index * 45) + 'ms';
+              addSvgTitle(budgetBar, label + ' — allocated balance: ' + numberFormat.format(budget));
+              var expenseBar = svgNode('rect', { x: center + 2, y: expenseY, width: barWidth, height: Math.max(0, baseY - expenseY), rx: 4, fill: p.secondary, opacity: 0.82, tabindex: 0, class: 'dashboard-chart-bar' });
+              expenseBar.style.animationDelay = (index * 45 + 40) + 'ms';
+              addSvgTitle(expenseBar, label + ' — amount used: ' + numberFormat.format(expense));
+              svg.append(budgetBar, expenseBar);
+              var targetY = bottom - Number(targets[index] || 0) / maxValue * (bottom - top);
+              targetPoints.push({ x: center, y: targetY });
+              var shortLabel = label.length > 13 ? label.slice(0, 12) + '…' : label;
+              var labelNode = svgNode('text', { x: center, y: 199, fill: p.muted, 'font-size': 9, 'text-anchor': 'middle' }, shortLabel);
+              addSvgTitle(labelNode, label);
+              svg.appendChild(labelNode);
+            });
+            if (targetPoints.length) {
+              var targetPath = targetPoints.map(function(point, index) { return (index ? 'L ' : 'M ') + point.x + ' ' + point.y; }).join(' ');
+              var targetLine = svgNode('path', { d: targetPath, fill: 'none', stroke: p.warning, 'stroke-width': 2, 'stroke-dasharray': '6 5', class: 'dashboard-chart-target' });
+              addSvgTitle(targetLine, 'Average allocation target: ' + numberFormat.format(targets[0] || 0));
+              svg.appendChild(targetLine);
+            }
+            var keyY = 14;
+            [[p.accent, 'Allocated balance'], [p.secondary, 'Amount used'], [p.warning, 'Average target']].forEach(function(item, index) {
+              var x = left + index * 190;
+              svg.appendChild(svgNode('rect', { x: x, y: keyY - 7, width: 10, height: 10, rx: 2, fill: item[0] }));
+              svg.appendChild(svgNode('text', { x: x + 15, y: keyY + 2, fill: p.muted, 'font-size': 10 }, item[1]));
+            });
+            container.appendChild(svg);
+          }
+          function renderCharts(data) {
+            var p = palette();
+            renderTrend(data.trend || { labels: [], data: [] }, p);
+            renderCategory(data.category || { labels: [], data: [] }, p);
+            renderBudget(data.budget_vs_expense || { labels: [], budget: [], expense: [], target: [] }, p);
+          }
+          function renderDashboard(data) {
+            animateValue('kpi-active', data.active_users);
+            animateValue('kpi-new', data.new_users);
+            animateValue('kpi-deactive', data.deactive_users);
+            animateValue('kpi-total', data.total_employees);
+            renderCharts(data);
+          }
+          function setLiveState(label, isError) {
+            var indicator = document.querySelector('.live-indicator');
+            if (!indicator) return;
+            indicator.textContent = label;
+            indicator.classList.toggle('is-error', !!isError);
+          }
+          function fetchStats() {
+            if (requestPending || document.hidden) return;
+            requestPending = true;
+            var button = document.querySelector('.btn-refresh');
+            if (button) button.disabled = true;
+            setLiveState('Refreshing…', false);
+            fetch('/api/dashboard-live', { credentials: 'same-origin', cache: 'no-store', headers: { 'X-Requested-With': 'XMLHttpRequest' } })
+              .then(function(response) {
+                if (!response.ok) throw new Error('Dashboard data request failed: HTTP ' + response.status);
+                var contentType = response.headers.get('content-type') || '';
+                if (contentType.indexOf('application/json') === -1) throw new Error('Dashboard data response was not JSON.');
+                return response.json();
+              })
+              .then(function(data) {
+                currentData = data;
+                renderDashboard(data);
+                var time = data.updated_at ? new Date(data.updated_at) : new Date();
+                setLiveState('Live · ' + time.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }), false);
+              })
+              .catch(function(error) {
+                console.error('Could not refresh dashboard data.', error);
+                setLiveState('Offline · retrying', true);
+              })
+              .finally(function() {
+                requestPending = false;
+                if (button) button.disabled = false;
+              });
+          }
+          var refreshButton = document.querySelector('.btn-refresh');
+          if (refreshButton) refreshButton.addEventListener('click', fetchStats);
+          document.addEventListener('visibilitychange', function() { if (!document.hidden) fetchStats(); });
+          window.setInterval(fetchStats, 12000);
+          new MutationObserver(function() { if (currentData) renderCharts(currentData); })
+            .observe(root, { attributes: true, attributeFilter: ['data-theme'] });
+          fetchStats();
+        })();
       </script>
         '''
     elif tab == 'employees':
@@ -2577,12 +2928,13 @@ def dashboard():
                     align-items: center;
                     gap: 8px;
                     padding: 10px 16px;
-                    border: 1px solid var(--accent-secondary) !important;
+                    border: 1px solid var(--accent-border) !important;
                     border-radius: 9px;
-                    background: linear-gradient(180deg,var(--accent-secondary),var(--accent-primary)) !important;
-                    color: var(--t-onaccent) !important;
+                    background: var(--t-surface2) !important;
+                    color: var(--accent-secondary) !important;
                     font-weight: 700;
                     text-decoration: none;
+                    box-shadow: none !important;
                   }
                   .member-actions-cell { text-align: center; }
                   html .d3-page.d3-p-employees .member-action-trigger {
@@ -2593,14 +2945,14 @@ def dashboard():
                     height: 36px;
                     visibility: visible;
                     opacity: 1;
-                    border: 1px solid var(--banner-border) !important;
+                    border: 1px solid var(--accent-border) !important;
                     border-radius: 9px;
                     background: var(--t-surface2) !important;
                     color: var(--accent-secondary) !important;
                     font-size: 22px;
                     line-height: 1;
                     cursor: pointer;
-                    box-shadow: 0 3px 0 var(--d-hov), 0 8px 16px var(--glow-color) !important;
+                    box-shadow: none !important;
                   }
                   html .d3-page.d3-p-employees .member-action-trigger:hover,
                   html .d3-page.d3-p-employees .member-action-trigger:focus-visible {
@@ -2608,7 +2960,7 @@ def dashboard():
                     outline-offset: 2px;
                   }
                   html .d3-page.d3-p-employees .member-action-trigger:hover { transform: translateY(-1px); }
-                  html .d3-page.d3-p-employees .member-action-trigger:active { transform: translateY(2px); box-shadow: 0 1px 0 var(--d-hov) !important; }
+                  html .d3-page.d3-p-employees .member-action-trigger:active { transform: translateY(1px); box-shadow: none !important; }
                   .member-action-portal {
                     position: fixed;
                     z-index: 6000;
@@ -2725,33 +3077,42 @@ def dashboard():
                   }
                   .members-table-wrap {
                     overflow-x: auto;
-                    border: 1px solid var(--banner-border);
+                    border: 1px solid var(--accent-border);
                     border-radius: 10px;
                     padding: 16px;
-                    background: var(--card-surface);
-                    box-shadow: 0 4px 0 var(--t-head), 0 18px 34px rgba(0, 0, 0, .28);
+                    background: var(--t-surface);
+                    box-shadow: none;
+                  }
+                  html .d3-page.d3-p-employees .members-table thead tr {
+                    background: var(--t-surface2) !important;
                   }
                   html .d3-page.d3-p-employees .members-table thead th {
-                    background: var(--banner-bg) !important;
-                    color: var(--accent-secondary) !important;
-                    border-color: var(--banner-border) !important;
-                    box-shadow: 0 3px 0 var(--t-head) !important;
+                    background: transparent !important;
+                    color: var(--t-text) !important;
+                    border-color: var(--accent-border) !important;
+                    box-shadow: none !important;
+                  }
+                  html .d3-page.d3-p-employees .members-table tbody tr {
+                    background: var(--t-surface) !important;
                   }
                   html .d3-page.d3-p-employees .members-table tbody td {
-                    background: var(--t-surface) !important;
+                    background: transparent !important;
                     color: var(--t-text) !important;
-                    border-top: 1px solid color-mix(in srgb,var(--banner-border) 30%,transparent) !important;
-                    border-bottom: 1px solid color-mix(in srgb,var(--banner-border) 30%,transparent) !important;
-                    box-shadow: 0 4px 0 var(--t-head) !important;
+                    border-top: 1px solid var(--accent-border) !important;
+                    border-bottom: 1px solid var(--accent-border) !important;
+                    box-shadow: none !important;
                   }
                   html .d3-page.d3-p-employees .members-table tbody td:first-child {
-                    border-left: 1px solid color-mix(in srgb,var(--banner-border) 30%,transparent) !important;
+                    border-left: 1px solid var(--accent-border) !important;
                   }
                   html .d3-page.d3-p-employees .members-table tbody td:last-child {
-                    border-right: 1px solid color-mix(in srgb,var(--banner-border) 30%,transparent) !important;
+                    border-right: 1px solid var(--accent-border) !important;
+                  }
+                  html .d3-page.d3-p-employees .members-table tbody tr:hover {
+                    background: var(--t-surface2) !important;
                   }
                   html .d3-page.d3-p-employees .members-table tbody tr:hover td {
-                    background: var(--t-soft) !important;
+                    background: transparent !important;
                     color: var(--t-text) !important;
                   }
                   html .d3-page.d3-p-employees .members-table .member-status {
@@ -3625,7 +3986,7 @@ def dashboard():
         extra=''
         if key=='backup': extra='<a href="/settings/backup">Download database backup</a> | <a href="/settings/export">Export settings JSON</a>'
         if key=='activity': extra='<a href="/settings/export-logs">Export activity logs</a>' + (' | <a href="/settings/clear-logs" onclick="return confirm(\'Clear logs?\')">Clear activity logs</a>' if is_hr() else '')
-        content_area='<style>.settings-form{background:var(--t-surface);border:1px solid var(--t-border);border-radius:10px;padding:26px;max-width:900px;box-shadow:0 1px 3px rgba(0,0,0,.2);color:var(--t-text)}.settings-form h3{margin:0 0 22px;color:var(--t-accent);font-size:20px}.setting-field{margin-bottom:18px}.setting-field>label{display:block;font-size:13px;font-weight:600;margin-bottom:7px;color:var(--t-text2)}.setting-field input:not([type=checkbox]),.setting-field textarea{width:100%;padding:11px 12px;border:1px solid var(--t-inborder);border-radius:7px;background:var(--t-surface2);color:var(--t-text)}.setting-field input[type=checkbox]{accent-color:var(--t-accent)}@media(max-width:800px){.settings-form{padding:18px}}</style><div class="settings-form"><h3>%s</h3><form method="POST" action="/save_settings?section=%s">%s<button type="submit">Save Changes</button></form></div>' % (esc(section[1]), section[0], fields)
+        content_area='<style>.settings-form{background:var(--t-surface);border:1px solid var(--t-border);border-radius:10px;padding:26px;max-width:900px;box-shadow:0 1px 3px rgba(0,0,0,.2);color:var(--t-text)}.settings-form h3{margin:0 0 22px;color:var(--t-accent);font-size:20px}.setting-field{margin-bottom:18px}.setting-field>label{display:block;font-size:13px;font-weight:600;margin-bottom:7px;color:var(--t-text2)}.setting-field input:not([type=checkbox]),.setting-field textarea{width:100%%;padding:11px 12px;border:1px solid var(--t-inborder);border-radius:7px;background:var(--t-surface2);color:var(--t-text)}.setting-field input[type=checkbox]{accent-color:var(--t-accent)}@media(max-width:800px){.settings-form{padding:18px}}</style><div class="settings-form"><h3>%s</h3><form method="POST" action="/save_settings?section=%s">%s<button type="submit">Save Changes</button></form></div>' % (esc(section[1]), section[0], fields)
 
     # ---- 3D page chrome: hero banner + theme-aware wrapper for Members / User Profile / Settings / Reports / Access ----
     _D3_HERO = {
@@ -3742,46 +4103,171 @@ def report_home():
     return dashboard()
 
 @app.route('/api/dashboard_stats')
+@app.route('/api/dashboard-live')
 def api_dashboard_stats():
-    """Live stats for the dashboard KPI cards and charts (theme-adaptive)."""
+    """Return permission-checked dashboard metrics and chart series."""
     if not session.get('logged_in'):
         return jsonify(error='not logged in'), 401
-    conn = sqlite3.connect(DB_NAME)
+    if not perm('members', 'view'):
+        return jsonify(error='members.view permission required'), 403
+
+    can_view_fund = perm('fund', 'view')
+    can_view_requisitions = perm('requisitions', 'view')
+    today = _DT.now(_TZ(_TD(hours=6))).date()
+    trend_days = [today - _TD(days=offset) for offset in range(13, -1, -1)]
+    trend_values = {day.isoformat(): 0 for day in trend_days}
+    expense_categories = []
+    expense_total = 0
+    expense_basis = 'none'
+    expense_count = 0
+    conn = sqlite3.connect(DB_NAME, timeout=5)
     conn.row_factory = sqlite3.Row
-    employees = conn.execute('SELECT name, balance, used, status FROM employees').fetchall()
-    requisitions = conn.execute('SELECT id, status FROM requisitions').fetchall()
-    conn.close()
-    total_balance = sum(int(emp['balance'] or 0) for emp in employees)
-    total_used = sum(int(emp['used'] or 0) for emp in employees)
-    trend_labels, trend_data = [], []
     try:
-        tconn = sqlite3.connect(DB_NAME)
-        tconn.row_factory = sqlite3.Row
-        for r in tconn.execute("SELECT entry_date, SUM(amount) AS amt FROM fund_transactions GROUP BY entry_date ORDER BY entry_date DESC LIMIT 7"):
-            trend_labels.insert(0, esc(r['entry_date']))
-            trend_data.append(int(r['amt'] or 0))
-        tconn.close()
-    except Exception:
-        pass
-    if not trend_labels:
-        trend_labels, trend_data = ['--'], [0]
-    cat_labels = [esc(emp['name']) for emp in employees] or ['--']
-    cat_data = [int(emp['used'] or 0) for emp in employees] or [0]
-    bv_labels = cat_labels[:]
-    bv_budget = [int(emp['balance'] or 0) for emp in employees] or [0]
-    bv_expense = cat_data[:]
+        tables = {row['name'] for row in conn.execute(
+            "SELECT name FROM sqlite_master WHERE type='table'")}
+
+        def table_columns(table):
+            if table not in ('employees', 'fund_ledger', 'requisitions') or table not in tables:
+                return set()
+            return {row['name'] for row in conn.execute('PRAGMA table_info("%s")' % table)}
+
+        employee_columns = table_columns('employees')
+        employees = []
+        if 'employees' in tables:
+            fields = ('name', 'balance', 'used', 'status')
+            projection = ', '.join(
+                '"%s"' % field if field in employee_columns else 'NULL AS "%s"' % field
+                for field in fields
+            )
+            employees = conn.execute('SELECT %s FROM employees' % projection).fetchall()
+
+        member_rows = []
+        active_users = new_users = deactive_users = total_balance = total_used = 0
+        for index, employee in enumerate(employees, 1):
+            name = str(employee['name'] or 'Member %d' % index)
+            balance = to_int(employee['balance'])
+            used = to_int(employee['used'])
+            status = str(employee['status'] or '').strip().lower()
+            active_users += status == 'active'
+            deactive_users += status in ('deactive', 'inactive')
+            new_users += balance > 0
+            total_balance += balance
+            total_used += used
+            member_rows.append({'name': name, 'balance': balance, 'used': used})
+
+        requisitions_count = 0
+        if can_view_requisitions and 'requisitions' in tables:
+            requisitions_count = conn.execute('SELECT COUNT(*) FROM requisitions').fetchone()[0]
+
+        def load_expenses(table, columns, date_field, category_field, where_sql, params):
+            if not {'amount'}.issubset(columns):
+                return 0, 0, {}, []
+            amount_sql = 'CAST(COALESCE(amount, 0) AS REAL)'
+            filtered = where_sql + ' AND ' + amount_sql + ' > 0'
+            total_row = conn.execute(
+                'SELECT COUNT(*), COALESCE(SUM(%s), 0) FROM %s WHERE %s' %
+                (amount_sql, table, filtered), params).fetchone()
+            count = int(total_row[0] or 0)
+            total = int(total_row[1] or 0)
+            daily = {}
+            categories = []
+            if date_field in columns:
+                start_date = trend_days[0].isoformat()
+                end_date = (today + _TD(days=1)).isoformat()
+                for row in conn.execute(
+                    'SELECT substr(%s,1,10) AS period, SUM(%s) AS amount FROM %s '
+                    'WHERE %s AND substr(%s,1,10) >= ? AND substr(%s,1,10) < ? '
+                    'GROUP BY substr(%s,1,10)' %
+                    (date_field, amount_sql, table, filtered, date_field, date_field, date_field),
+                    tuple(params) + (start_date, end_date)
+                ):
+                    daily[row['period']] = int(row['amount'] or 0)
+            if category_field in columns:
+                for row in conn.execute(
+                    'SELECT COALESCE(NULLIF(TRIM(%s), \'\'), \'Other\') AS label, '
+                    'SUM(%s) AS amount FROM %s WHERE %s GROUP BY label '
+                    'ORDER BY amount DESC LIMIT 8' %
+                    (category_field, amount_sql, table, filtered), params
+                ):
+                    categories.append({'label': str(row['label']), 'amount': int(row['amount'] or 0)})
+            return count, total, daily, categories
+
+        ledger_columns = table_columns('fund_ledger')
+        if can_view_fund and {'kind', 'amount'}.issubset(ledger_columns):
+            expense_count, expense_total, trend_values, expense_categories = load_expenses(
+                'fund_ledger', ledger_columns, 'entry_date', 'source',
+                "lower(trim(COALESCE(kind, ''))) = ?", ('out',)
+            )
+            if expense_count:
+                expense_basis = 'fund_ledger'
+
+        if not expense_count and can_view_requisitions:
+            requisition_columns = table_columns('requisitions')
+            if {'status', 'amount'}.issubset(requisition_columns):
+                expense_count, expense_total, trend_values, expense_categories = load_expenses(
+                    'requisitions', requisition_columns, 'created_date', 'type',
+                    "lower(trim(COALESCE(status, ''))) = ?", ('approved',)
+                )
+                if expense_count:
+                    expense_basis = 'approved_requisitions'
+
+        member_rows.sort(key=lambda member: (member['balance'] + member['used']), reverse=True)
+        chart_members = member_rows[:8]
+        if len(member_rows) > 8:
+            chart_members.append({
+                'name': 'Other members',
+                'balance': sum(member['balance'] for member in member_rows[8:]),
+                'used': sum(member['used'] for member in member_rows[8:])
+            })
+        average_balance = round(total_balance / len(member_rows)) if member_rows else 0
+        comparison_labels = [member['name'] for member in chart_members]
+        comparison_budget = [member['balance'] for member in chart_members]
+        comparison_expense = [member['used'] for member in chart_members]
+        comparison_target = [average_balance for _ in chart_members]
+
+        trend_labels = [day.strftime('%b %d') for day in trend_days]
+        trend_data = [trend_values.get(day.isoformat(), 0) for day in trend_days]
+        category_labels = [item['label'] for item in expense_categories]
+        category_data = [item['amount'] for item in expense_categories]
+        updated_at = _DT.now(_TZ(_TD(hours=6))).isoformat(timespec='seconds')
+    except sqlite3.Error:
+        app.logger.exception('Failed to load live dashboard data')
+        return jsonify(error='Dashboard data is temporarily unavailable'), 503
+    finally:
+        conn.close()
+
+    trend_has_data = any(trend_data)
     return jsonify({
+        'active_users': active_users,
+        'new_users': new_users,
+        'deactive_users': deactive_users,
+        'total_employees': len(employees),
+        'employees_count': len(employees),
         'total_budget': total_balance,
         'total_expense': total_used,
-        'employees_count': len(employees),
-        'requisitions_count': len(requisitions),
-        'active_users': sum(emp['status'] == 'Active' for emp in employees),
-        'new_users': sum(int(emp['balance'] or 0) > 0 for emp in employees),
-        'deactive_users': sum(emp['status'] == 'Deactive' for emp in employees),
-        'total_employees': len(employees),
-        'trend': {'labels': trend_labels, 'data': trend_data},
-        'category': {'labels': cat_labels, 'data': cat_data},
-        'budget_vs_expense': {'labels': bv_labels, 'budget': bv_budget, 'expense': bv_expense}
+        'tracked_expense_total': expense_total,
+        'requisitions_count': requisitions_count,
+        'expense_basis': expense_basis,
+        'updated_at': updated_at,
+        'trend': {
+            'labels': trend_labels,
+            'data': trend_data,
+            'has_data': trend_has_data,
+            'empty_message': 'No expenses recorded in the last 14 days.'
+        },
+        'category': {
+            'labels': category_labels,
+            'data': category_data,
+            'has_data': bool(category_data),
+            'empty_message': 'No expense categories recorded yet.'
+        },
+        'budget_vs_expense': {
+            'labels': comparison_labels,
+            'budget': comparison_budget,
+            'expense': comparison_expense,
+            'target': comparison_target,
+            'has_data': bool(comparison_labels)
+        }
     })
 
 # =====================================================================
