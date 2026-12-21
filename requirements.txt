@@ -1,5 +1,6 @@
 Flask
 Werkzeug
 requests
+python-dotenv
 python-pptx
 openpyxl
