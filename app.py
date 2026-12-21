@@ -17,6 +17,7 @@ import json
 import html
 from datetime import datetime as _DT, timedelta as _TD, timezone as _TZ
 import io
+import csv
 import hashlib
 import hmac
 import time
@@ -2104,7 +2105,7 @@ def dashboard():
     role = session.get('role', 'Member')
     user_email = session.get('user', 'tanvir@opsnexus.com')
     profile_pic = session.get('profile_pic', '')
-    tab = request.args.get('tab', 'overview')
+    tab = 'reports' if request.path == '/report' else request.args.get('tab', 'overview')
     theme_key = get_user_theme(session.get('user') or session.get('user_id'))
 
     # Escaped versions for safe HTML output
@@ -2145,11 +2146,18 @@ def dashboard():
         requisitions = conn.execute("SELECT * FROM requisitions").fetchall()
         
     # Activity log: HR (and the owner) see everybody's; every other user sees ONLY his own activities.
-    if is_hr():
-        logs = conn.execute("SELECT * FROM activity_logs ORDER BY id DESC LIMIT 15").fetchall()
-    else:
-        logs = conn.execute("SELECT * FROM activity_logs WHERE actor_key=? ORDER BY id DESC LIMIT 15",
-                            (session.get('actor_key') or '-',)).fetchall()
+    try:
+        if is_hr():
+            logs = conn.execute("SELECT * FROM activity_logs ORDER BY id DESC LIMIT 15").fetchall()
+        else:
+            logs = conn.execute("SELECT * FROM activity_logs WHERE actor_key=? ORDER BY id DESC LIMIT 15",
+                                (session.get('actor_key') or '-',)).fetchall()
+    except sqlite3.Error:
+        if tab != 'reports':
+            conn.close()
+            raise
+        app.logger.exception('Could not load optional activity log data for Report page')
+        logs = []
     
     total_balance = sum(int(emp['balance'] or 0) for emp in employees)
     total_used = sum(int(emp['used'] or 0) for emp in employees)
@@ -3585,25 +3593,13 @@ def dashboard():
                     <div class="rf-title">{esc(title)}</div>
                     <div class="rf-desc">{esc(desc)}</div>
                 </a>''' for i, (k, ic, title, desc) in enumerate(meta_list, 1))
-            content_area = """<style>
-            .report-header{background:var(--t-surface);border:1px solid var(--t-border);border-radius:14px;padding:22px;margin-bottom:22px;box-shadow:0 1px 3px rgba(0,0,0,.2);color:var(--t-text)}
-            .report-header h2{margin:0 0 10px;color:var(--t-accent);font-size:22px}
-            .report-filter{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-top:12px}
-            .report-filter label{font-size:13px;color:var(--t-text2);margin-right:6px}
-            .report-filter select,.report-filter input[type=month]{padding:8px 10px;border:1px solid var(--t-inborder);border-radius:7px;background:var(--t-surface2);color:var(--t-text);font-size:13px}
-            .report-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:18px;margin-top:18px}
-            .report-folder{position:relative;display:block;background:linear-gradient(165deg,var(--d-surf),var(--d-surf2));border:1px solid var(--t-border);border-radius:16px;padding:24px 20px;text-decoration:none;color:var(--t-text);box-shadow:inset 0 1px 0 var(--d-hi),0 5px 0 var(--d-edge),0 26px 34px -20px var(--d-sh);transition:transform .3s ease,box-shadow .3s ease,border-color .3s ease;animation:rfIn .6s ease both}
-            .report-folder:hover{transform:translateY(-5px);box-shadow:inset 0 1px 0 var(--d-hi),0 8px 0 var(--d-edge),0 34px 40px -20px var(--d-sh),0 0 0 2px var(--d-glow);border-color:var(--t-accent)}
-            .rf-icon{font-size:46px;line-height:1}
-            .rf-num{position:absolute;top:14px;right:16px;background:var(--t-accent);color:var(--t-onaccent);width:26px;height:26px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:700}
-            .rf-emoji{font-size:22px;margin-top:10px}
-            .rf-title{font-weight:700;font-size:16px;margin-top:6px}
-            .rf-desc{color:var(--t-text2);font-size:13px;margin-top:6px;line-height:1.45}
-            @keyframes rfIn{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:none}}
-            </style>
-            <div class="report-header"><h2>Reports <span style="font-weight:400;font-size:14px;color:var(--t-text2)">» Select a report below</span></h2>
-            <div class="report-filter"><label>Period:</label><select id="monthSel"><option value="%s">%s</option></select><a class="btn-primary" style="text-decoration:none;color:var(--t-onaccent)">View %s Report</a></div></div>
-            <div class="report-grid">""" + cards + "</div><script>document.getElementById('monthSel').addEventListener('change',function(){location.href='/dashboard?tab=reports&month='+this.value});</script>" % (month, month_label, month_label)
+            report_data = _report_build_data(request.args)
+            if request.path == '/report' and request.args.get('format') == 'json':
+                return jsonify(report_data)
+            if request.path == '/report' and request.args.get('export') in ('csv', 'xlsx'):
+                return _report_export(report_data, request.args.get('export'))
+            content_area = render_template_string(
+                REPORT_DASHBOARD_TEMPLATE, **report_data, existing_cards=cards)
 
     elif tab == 'settings' and not (perm('settings', 'view') or perm('fund', 'view')):
         content_area = '<div class="panel"><h3>Access denied</h3><p>You do not have permission to open Settings.</p></div>'
@@ -3740,6 +3736,10 @@ def dashboard():
     </div>
     ''' + popup_action_js
     return render_template_string(BASE_TEMPLATE, title="Dashboard - OpsNexus", content=body_content, theme_key=theme_key, theme_head=build_theme_head(theme_key))
+
+@app.route('/report')
+def report_home():
+    return dashboard()
 
 @app.route('/api/dashboard_stats')
 def api_dashboard_stats():
@@ -5206,6 +5206,636 @@ REPORT_PAGE = """
 </td></tr></tbody></table>
 </body></html>
 """
+
+REPORT_TYPES = {
+    'all': 'All Reports',
+    'dashboard_summary': 'Dashboard Summary Report',
+    'members': 'All Members List Report',
+    'requisitions': 'Office Requisition Report',
+    'users': 'Users Report',
+    'ai_slides': 'AI Slide Report',
+    'settings_audit': 'Settings & Audit Summary',
+}
+REPORT_SCHEMA_TABLES = (
+    'employees', 'requisitions', 'app_users', 'activity_logs', 'app_settings',
+    'settings', 'role_permissions', 'access_control',
+)
+
+
+def _report_schema(conn):
+    tables = {row[0] for row in conn.execute(
+        "SELECT name FROM sqlite_master WHERE type='table'")}
+    schema = {}
+    for table in REPORT_SCHEMA_TABLES:
+        if table in tables:
+            quoted = '"' + table.replace('"', '""') + '"'
+            schema[table] = {row[1] for row in conn.execute(
+                'PRAGMA table_info(%s)' % quoted)}
+    return schema
+
+
+def _report_rows(conn, schema, table, columns, required=(), date_col=None,
+                 start=None, end=None, filters=None, search='', search_fields=()):
+    available = schema.get(table)
+    if available is None:
+        return [], '%s table is not available.' % table
+    missing = [column for column in required if column not in available]
+    if missing:
+        return [], '%s table is missing required columns: %s.' % (
+            table, ', '.join(missing))
+
+    selected = [column for column in columns if column in available]
+    if not selected:
+        return [], '%s table has no reportable columns.' % table
+    quote = lambda name: '"' + name.replace('"', '""') + '"'
+    clauses, params, notes = [], [], []
+    if date_col and start and end:
+        if date_col in available:
+            clauses.append('substr(CAST(%s AS TEXT),1,10) BETWEEN ? AND ?' % quote(date_col))
+            params.extend((start, end))
+        else:
+            notes.append('Date filtering is unavailable because %s.%s is absent.' % (table, date_col))
+    for key, column in (filters or {}).items():
+        value = str(column[1] if isinstance(column, tuple) else '')
+        column_name = column[0] if isinstance(column, tuple) else key
+        if not value:
+            continue
+        if column_name in available:
+            clauses.append('%s = ?' % quote(column_name))
+            params.append(value)
+        else:
+            notes.append('The %s filter is unavailable in this schema.' % key)
+    if search:
+        searchable = [column for column in search_fields if column in available]
+        if searchable:
+            clauses.append('(' + ' OR '.join(
+                'CAST(%s AS TEXT) LIKE ?' % quote(column) for column in searchable) + ')')
+            params.extend(['%' + search + '%'] * len(searchable))
+
+    order_column = 'id' if 'id' in available else (date_col if date_col in available else selected[0])
+    sql = 'SELECT %s FROM %s' % (
+        ','.join(quote(column) for column in selected), quote(table))
+    if clauses:
+        sql += ' WHERE ' + ' AND '.join(clauses)
+    sql += ' ORDER BY %s ASC' % quote(order_column)
+    try:
+        rows = [dict(row) for row in conn.execute(sql, params).fetchall()]
+    except sqlite3.Error:
+        app.logger.exception('Report query failed for table %s', table)
+        return [], 'Data is temporarily unavailable because this report query failed.'
+    return rows, ' '.join(notes)
+
+
+def _report_table(title, headers, rows, printable=False):
+    return {
+        'title': title,
+        'headers': headers,
+        'rows': [
+            {
+                'cells': list(row) + ([print_url] if printable else []),
+                'print_url': print_url,
+            }
+            for row, print_url in (
+                (item if printable else (item, '')) for item in rows
+            )
+        ],
+        'printable': printable,
+    }
+
+
+def _report_number(value):
+    try:
+        return float(value or 0)
+    except (TypeError, ValueError):
+        return 0
+
+
+def _report_build_data(args):
+    today = bd_now().date()
+    month_start = today.replace(day=1)
+
+    def parse_date(value):
+        if not value:
+            return None
+        try:
+            return _DT.strptime(value, '%Y-%m-%d').date()
+        except (TypeError, ValueError):
+            return None
+
+    start_raw, end_raw = str(args.get('start_date', '') or ''), str(args.get('end_date', '') or '')
+    start_date, end_date = parse_date(start_raw), parse_date(end_raw)
+    errors = []
+    if start_raw and start_date is None:
+        errors.append('Start date is invalid.')
+    if end_raw and end_date is None:
+        errors.append('End date is invalid.')
+    start_date = start_date or month_start
+    end_date = end_date or today
+    if start_date > end_date:
+        errors.append('Start date must be on or before end date.')
+    valid_range = not errors
+
+    report_type = str(args.get('report_type', 'all') or 'all')
+    if report_type not in REPORT_TYPES:
+        report_type = 'all'
+        errors.append('Unknown report type; showing all reports.')
+    status = str(args.get('status', '') or '')[:40]
+    search = str(args.get('search', '') or '').strip()[:120]
+    role_filter = str(args.get('role', '') or '')[:40]
+    department_filter = str(args.get('department', '') or '')[:80]
+    requester_filter = str(args.get('requester', '') or '').strip()[:100]
+    period_days = max(1, (end_date - start_date).days + 1)
+    previous_end = start_date - _TD(days=1)
+    previous_start = previous_end - _TD(days=period_days - 1)
+    start, end = start_date.isoformat(), end_date.isoformat()
+    previous_start_s, previous_end_s = previous_start.isoformat(), previous_end.isoformat()
+    status_filter = status if status.lower() not in ('all', 'any') else ''
+
+    schema, db_note = {}, ''
+    conn = None
+    try:
+        conn = sqlite3.connect(DB_NAME)
+        conn.row_factory = sqlite3.Row
+        schema = _report_schema(conn)
+    except sqlite3.Error:
+        app.logger.exception('Could not inspect report database schema')
+        db_note = 'Report data is unavailable because the database could not be read.'
+
+    def read(table, columns, required=(), date_col=None, from_date=None,
+             to_date=None, filters=None, search_fields=()):
+        if not valid_range and (from_date or to_date):
+            return [], 'No rows were queried because the date range is invalid.'
+        if conn is None:
+            return [], db_note or 'The database is unavailable.'
+        return _report_rows(
+            conn, schema, table, columns, required=required, date_col=date_col,
+            start=from_date, end=to_date, filters=filters, search=search,
+            search_fields=search_fields)
+
+    def filters_for(status_value=status_filter, role_value=role_filter,
+                    department_value=department_filter, requester_value=requester_filter):
+        return {
+            'status': ('status', status_value),
+            'role': ('role', role_value),
+            'department': ('department', department_value),
+            'requester': ('emp_name', requester_value),
+        }
+
+    members, member_note = [], ''
+    members_previous, members_previous_note = [], ''
+    all_members, all_members_note = [], ''
+    requisitions, requisitions_note = [], ''
+    requisitions_previous, requisitions_previous_note = [], ''
+    users, users_note = [], ''
+    users_previous, users_previous_note = [], ''
+    if perm('members', 'view'):
+        members, member_note = read(
+            'employees', ['id', 'name', 'role', 'department', 'designation', 'phone', 'status', 'created_date'],
+            required=('name',), date_col='created_date', from_date=start, to_date=end,
+            filters=filters_for(), search_fields=('name', 'phone', 'designation', 'role', 'department'))
+        members_previous, members_previous_note = read(
+            'employees', ['id', 'name', 'balance', 'status', 'created_date'],
+            required=('name',), date_col='created_date', from_date=previous_start_s,
+            to_date=previous_end_s, filters={'status': ('status', status_filter)},
+            search_fields=('name',))
+        all_members, all_members_note = read(
+            'employees', ['name', 'balance'], required=('name',), search_fields=('name',))
+    if perm('requisitions', 'view'):
+        req_columns = ['id', 'emp_name', 'type', 'details', 'status', 'created_date',
+                       'amount', 'remark', 'reject_reason']
+        requisitions, requisitions_note = read(
+            'requisitions', req_columns, required=('emp_name',), date_col='created_date',
+            from_date=start, to_date=end, filters=filters_for(),
+            search_fields=('emp_name', 'type', 'details', 'status'))
+        requisitions_previous, requisitions_previous_note = read(
+            'requisitions', req_columns, required=('emp_name',), date_col='created_date',
+            from_date=previous_start_s, to_date=previous_end_s,
+            filters={'status': ('status', status_filter), 'requester': ('emp_name', requester_filter)},
+            search_fields=('emp_name', 'type', 'details'))
+    if perm('users', 'view'):
+        users, users_note = read(
+            'app_users', ['id', 'full_name', 'user_id', 'email', 'role', 'status', 'created_at'],
+            required=('id',), date_col='created_at', from_date=start, to_date=end,
+            filters={'status': ('status', status_filter), 'role': ('role', role_filter)},
+            search_fields=('full_name', 'user_id', 'email', 'role'))
+        users_previous, users_previous_note = read(
+            'app_users', ['id', 'full_name', 'role', 'status', 'created_at'],
+            required=('id',), date_col='created_at', from_date=previous_start_s,
+            to_date=previous_end_s, filters={'status': ('status', status_filter), 'role': ('role', role_filter)},
+            search_fields=('full_name', 'user_id', 'role'))
+
+    balance_by_name = {}
+    for member in all_members:
+        name = str(member.get('name') or '')
+        balance_by_name[name] = balance_by_name.get(name, 0) + _report_number(member.get('balance'))
+    current_amount = sum(_report_number(row.get('amount')) for row in requisitions)
+    previous_amount = sum(_report_number(row.get('amount')) for row in requisitions_previous)
+    amount_available = bool(schema.get('requisitions') and 'amount' in schema['requisitions'])
+
+    def percent_change(current, previous):
+        if not previous:
+            return '—' if not current else 'New'
+        return '%+.1f%%' % ((current - previous) * 100.0 / abs(previous))
+
+    status_counts = []
+    for label, rows in (('Members', members), ('Requisitions', requisitions), ('Users', users)):
+        grouped = {}
+        for row in rows:
+            key = str(row.get('status') or 'Unknown')
+            grouped[key] = grouped.get(key, 0) + 1
+        status_counts.extend([[label, key, count] for key, count in sorted(grouped.items())])
+
+    daily = {}
+    for row in members:
+        day = str(row.get('created_date') or '')[:10]
+        if day:
+            item = daily.setdefault(day, [0, 0, 0])
+            item[0] += 1
+    for row in requisitions:
+        day = str(row.get('created_date') or '')[:10]
+        if day:
+            item = daily.setdefault(day, [0, 0, 0])
+            item[1] += 1
+            item[2] += _report_number(row.get('amount'))
+
+    sections = []
+    current_summary = [
+        ['Members added', len(members), len(members_previous), percent_change(len(members), len(members_previous))],
+        ['Requisitions', len(requisitions), len(requisitions_previous), percent_change(len(requisitions), len(requisitions_previous))],
+        ['Requisition amount', current_amount if amount_available else 'Unavailable',
+         previous_amount if amount_available else 'Unavailable',
+         percent_change(current_amount, previous_amount) if amount_available else 'Unavailable'],
+        ['User accounts created', len(users), len(users_previous), percent_change(len(users), len(users_previous))],
+    ]
+    summary_notes = [note for note in (
+        member_note, members_previous_note, requisitions_note,
+        requisitions_previous_note, users_note, users_previous_note) if note]
+    sections.append({
+        'key': 'dashboard_summary', 'title': REPORT_TYPES['dashboard_summary'],
+        'kpis': [
+            ['Members in period', len(members) if perm('members', 'view') else 'Restricted'],
+            ['Requisitions in period', len(requisitions) if perm('requisitions', 'view') else 'Restricted'],
+            ['Requisition amount', current_amount if amount_available and perm('requisitions', 'view') else 'Unavailable'],
+        ],
+        'tables': [
+            _report_table('Period-over-period comparison',
+                          ['Measure', 'Current period', 'Previous period', 'Change'], current_summary),
+            _report_table('Status breakdown', ['Record type', 'Status', 'Count'], status_counts),
+            _report_table('Daily trend', ['Date', 'Members added', 'Requisitions', 'Requisition amount'],
+                          [[day, *values] for day, values in sorted(daily.items())]),
+        ],
+        'notes': 'Current: %s to %s. Previous: %s to %s. %s' % (
+            start, end, previous_start_s, previous_end_s, ' '.join(summary_notes)),
+    })
+
+    member_schema = schema.get('employees', set())
+    member_rows = []
+    for index, row in enumerate(members, 1):
+        member_rows.append([
+            index, row.get('name') or '', row.get('role') or '—',
+            row.get('department') or '—', row.get('designation') or '—',
+            row.get('phone') or '—', row.get('status') or '—',
+        ])
+    member_notes = [note for note in (member_note, all_members_note) if note]
+    if 'role' not in member_schema:
+        member_notes.append('Member role data is not present in the employees table.')
+    if 'department' not in member_schema:
+        member_notes.append('Department data is not present in the employees table.')
+    sections.append({
+        'key': 'members', 'title': REPORT_TYPES['members'], 'kpis': [],
+        'tables': [_report_table('Members', ['#', 'Name', 'Role', 'Department', 'Designation', 'Phone', 'Status'], member_rows)],
+        'notes': ' '.join(member_notes),
+    })
+
+    requisition_rows = []
+    for index, row in enumerate(requisitions, 1):
+        requisition_rows.append(([
+            index, row.get('emp_name') or '', row.get('type') or '',
+            row.get('details') or '', row.get('status') or '',
+            row.get('created_date') or '',
+            row.get('amount') if amount_available else 'Unavailable',
+            balance_by_name.get(str(row.get('emp_name') or ''), 'Unavailable'),
+        ], '/print_requisition/%s' % row['id'] if row.get('id') is not None else ''))
+    req_notes = [note for note in (requisitions_note, all_members_note) if note]
+    if not amount_available:
+        req_notes.append('Amount totals are unavailable because the requisitions amount column is absent.')
+    sections.append({
+        'key': 'requisitions', 'title': REPORT_TYPES['requisitions'],
+        'kpis': [['Requisition count', len(requisitions)],
+                 ['Amount total', current_amount if amount_available else 'Unavailable']],
+        'tables': [_report_table('Requisitions', [
+            '#', 'Requester', 'Type', 'Details', 'Status', 'Date', 'Amount', 'Member balance', 'Print'
+        ], requisition_rows, printable=True)],
+        'notes': ' '.join(req_notes),
+    })
+
+    user_rows = [[index, row.get('full_name') or '', row.get('user_id') or '',
+                  row.get('email') or '', row.get('role') or '',
+                  row.get('status') or '', row.get('created_at') or '']
+                 for index, row in enumerate(users, 1)]
+    user_statuses = {}
+    for row in users:
+        state = str(row.get('status') or 'Unknown')
+        user_statuses[state] = user_statuses.get(state, 0) + 1
+    sections.append({
+        'key': 'users', 'title': REPORT_TYPES['users'],
+        'kpis': [['Accounts in period', len(users)],
+                 ['Active', user_statuses.get('Active', 0)],
+                 ['Inactive / other', len(users) - user_statuses.get('Active', 0)]],
+        'tables': [_report_table('User accounts', [
+            '#', 'Name', 'User ID', 'Email', 'Role', 'Status', 'Created'
+        ], user_rows)],
+        'notes': users_note,
+    })
+
+    slide_rows, generated_count, slide_notes = [], 0, []
+    slide_store = slide_load()
+    if not isinstance(slide_store, dict):
+        slide_store = {}
+    app_user_names = {str(row.get('user_id') or ''): str(row.get('full_name') or row.get('user_id') or '')
+                      for row in users}
+    visible_slide_owners = None
+    if not (is_hr() or is_owner()):
+        visible_slide_owners = {str(session.get('user_id') or session.get('username') or '')}
+    slide_history = slide_store.get('h', {})
+    if isinstance(slide_history, dict):
+        for history_key, entries in slide_history.items():
+            prefix = 'slide:hist:'
+            if not str(history_key).startswith(prefix) or not isinstance(entries, dict):
+                continue
+            owner = str(history_key)[len(prefix):]
+            if visible_slide_owners is not None and owner not in visible_slide_owners:
+                continue
+            for raw in entries.values():
+                if not isinstance(raw, str):
+                    continue
+                try:
+                    deck = json.loads(raw)
+                    created_ts = int(deck.get('created') or deck.get('updated') or 0)
+                    updated_ts = int(deck.get('updated') or created_ts)
+                    created_day = _DT.fromtimestamp(created_ts).strftime('%Y-%m-%d') if created_ts else ''
+                    updated_day = _DT.fromtimestamp(updated_ts).strftime('%Y-%m-%d') if updated_ts else ''
+                except (ValueError, TypeError, OverflowError, OSError):
+                    continue
+                if created_day and not start <= created_day <= end:
+                    continue
+                title = str(deck.get('title') or 'Untitled')[:150]
+                if search and search.lower() not in (title + ' ' + owner).lower():
+                    continue
+                slide_rows.append([title, app_user_names.get(owner, owner or 'Unknown'),
+                                   created_day or 'Unknown', updated_day or 'Unknown', 'Saved'])
+    slide_counters = slide_store.get('c', {})
+    if isinstance(slide_counters, dict):
+        for counter_key, count in slide_counters.items():
+            parts = str(counter_key).split(':')
+            if len(parts) != 5 or parts[:3] != ['slide', 'use', 'deck']:
+                continue
+            owner, generated_day = parts[3], parts[4]
+            if visible_slide_owners is not None and owner not in visible_slide_owners:
+                continue
+            if start <= generated_day <= end:
+                generated_count += int(count or 0) if str(count or '0').isdigit() else 0
+    if SLIDE_PERSISTENT and not slide_rows:
+        slide_notes.append('Remote Redis history is not enumerated; no local saved-slide history is available.')
+    elif not slide_rows:
+        slide_notes.append('No saved slide history is available in local storage.')
+    sections.append({
+        'key': 'ai_slides', 'title': REPORT_TYPES['ai_slides'],
+        'kpis': [['Generated in period', generated_count], ['Saved decks listed', len(slide_rows)]],
+        'tables': [_report_table('Saved decks', ['Deck', 'Owner', 'Created', 'Updated', 'Status'], slide_rows)],
+        'notes': ' '.join(slide_notes),
+    })
+
+    settings_audit_rows = []
+    settings_notes = []
+    if perm('settings', 'view'):
+        settings_table = 'app_settings' if 'app_settings' in schema else 'settings'
+        settings_rows, settings_note = read(
+            settings_table, ['key', 'value'], required=('key', 'value'),
+            search_fields=('key', 'value'))
+        if settings_note:
+            settings_notes.append(settings_note)
+        values = dict(DEFAULT_SETTINGS)
+        for row in settings_rows:
+            key = str(row.get('key') or '')
+            raw_value = row.get('value')
+            try:
+                values[key] = json.loads(raw_value) if isinstance(raw_value, str) else raw_value
+            except (ValueError, TypeError):
+                values[key] = raw_value
+        secret_pattern = re.compile(r'(password|secret|token|otp|credential|api[_-]?key)', re.I)
+        for key in sorted(values):
+            value = '[REDACTED]' if secret_pattern.search(key) else str(values[key])[:500]
+            settings_audit_rows.append(['Configuration', key, value, '', ''])
+
+        access_table = 'role_permissions' if 'role_permissions' in schema else 'access_control'
+        access_rows, access_note = read(
+            access_table, ['role', 'module', 'action', 'allowed'],
+            required=('role', 'module', 'allowed'), search_fields=('role', 'module'))
+        if access_note:
+            settings_notes.append(access_note)
+        access_groups = {}
+        for row in access_rows:
+            key = (str(row.get('role') or ''), str(row.get('module') or ''))
+            totals = access_groups.setdefault(key, [0, 0])
+            totals[0] += 1
+            totals[1] += int(bool(row.get('allowed')))
+        for (role_name, module), (total, allowed) in sorted(access_groups.items()):
+            settings_audit_rows.append(['Access', '%s / %s' % (role_name, module),
+                                        '%s of %s actions allowed' % (allowed, total), '', ''])
+
+        log_columns = ['id', 'action', 'timestamp', 'actor_name', 'actor_role']
+        log_rows, log_note = read(
+            'activity_logs', log_columns, required=('action',), date_col='timestamp',
+            from_date=start, to_date=end, search_fields=('action', 'actor_name', 'actor_role'))
+        if log_note:
+            settings_notes.append(log_note)
+        for row in log_rows:
+            action = str(row.get('action') or '')
+            if not re.search(r'(config|setting|role|permission|theme|password|user|security|access)', action, re.I):
+                continue
+            action = re.sub(
+                r'(?i)\b(password|secret|token|otp|api[_ -]?key)\b\s*[:=]\s*\S+',
+                r'\1=[REDACTED]', action)[:240]
+            settings_audit_rows.append([
+                'Audit', action, '', str(row.get('timestamp') or ''),
+                str(row.get('actor_name') or row.get('actor_role') or '—'),
+            ])
+    else:
+        settings_notes.append('Settings and audit details require Settings view permission.')
+    sections.append({
+        'key': 'settings_audit', 'title': REPORT_TYPES['settings_audit'],
+        'kpis': [['Configuration items', sum(row[0] == 'Configuration' for row in settings_audit_rows)],
+                 ['Access rules', sum(row[0] == 'Access' for row in settings_audit_rows)],
+                 ['Recent key changes', sum(row[0] == 'Audit' for row in settings_audit_rows)]],
+        'tables': [_report_table('Configuration, access and audit', [
+            'Category', 'Item', 'Value / summary', 'Date', 'Actor'
+        ], settings_audit_rows)],
+        'notes': ' '.join(settings_notes),
+    })
+
+    status_options = sorted({
+        str(row.get('status')) for rows in (members, requisitions, users)
+        for row in rows if row.get('status')
+    })
+    role_options = sorted({
+        str(row.get('role')) for rows in (users, members)
+        for row in rows if row.get('role')
+    })
+    department_options = sorted({
+        str(row.get('department')) for row in members if row.get('department')
+    })
+    if conn is not None:
+        conn.close()
+    return {
+        'report_type': report_type, 'report_types': REPORT_TYPES,
+        'start_date': start, 'end_date': end, 'status': status,
+        'search': search, 'role': role_filter, 'department': department_filter,
+        'requester': requester_filter, 'status_options': status_options,
+        'role_options': role_options, 'department_options': department_options,
+        'department_available': 'department' in schema.get('employees', set()),
+        'errors': errors, 'sections': sections,
+    }
+
+
+def _report_export(data, export_type):
+    sections = [section for section in data['sections']
+                if data['report_type'] == 'all' or section['key'] == data['report_type']]
+    filename = 'OpsNexus-Report-%s' % data['report_type']
+    if export_type == 'csv':
+        output = io.StringIO(newline='')
+        writer = csv.writer(output)
+        writer.writerow(['OpsNexus Report', data['report_type']])
+        writer.writerow(['Period', data['start_date'], data['end_date']])
+        for section in sections:
+            for table in section['tables']:
+                writer.writerow([])
+                writer.writerow([section['title'], table['title']])
+                writer.writerow(table['headers'])
+                for row in table['rows']:
+                    writer.writerow(row['cells'])
+        return Response(
+            '\ufeff' + output.getvalue(), mimetype='text/csv; charset=utf-8',
+            headers={'Content-Disposition': 'attachment; filename="%s.csv"' % filename})
+
+    try:
+        from openpyxl import Workbook
+    except ImportError:
+        return Response('Excel export dependency is unavailable.', status=503, mimetype='text/plain')
+    workbook = Workbook()
+    workbook.remove(workbook.active)
+    for section in sections:
+        for table in section['tables']:
+            sheet_name = (section['key'] + '-' + table['title'])[:31]
+            sheet = workbook.create_sheet(title=sheet_name)
+            sheet.append([section['title'] + ' — ' + table['title']])
+            sheet.append(table['headers'])
+            for row in table['rows']:
+                sheet.append(row['cells'])
+    if not workbook.sheetnames:
+        workbook.create_sheet(title='Report')
+    output = io.BytesIO()
+    workbook.save(output)
+    return Response(
+        output.getvalue(),
+        mimetype='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        headers={'Content-Disposition': 'attachment; filename="%s.xlsx"' % filename})
+
+
+REPORT_DASHBOARD_TEMPLATE = r'''<style>
+.report-page{color:var(--t-text)}
+.report-filters,.report-card,.report-legacy{background:color-mix(in srgb,var(--t-surface) 86%,transparent);border:1px solid var(--t-border);border-radius:16px;backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);box-shadow:0 12px 30px rgba(0,0,0,.12)}
+.report-filters{padding:16px;margin:0 0 20px}
+.report-filter-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;align-items:end}
+.report-filter-grid label{display:block;color:var(--t-text2);font-size:12px;font-weight:700;margin-bottom:5px}
+.report-filter-grid input,.report-filter-grid select{width:100%;padding:9px 10px;border:1px solid var(--t-inborder);border-radius:8px;background:var(--t-input);color:var(--t-text)}
+.report-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:12px}
+.report-actions button,.report-actions a{border:0;border-radius:8px;padding:9px 14px;background:var(--t-accent);color:var(--t-onaccent);font-weight:700;text-decoration:none;cursor:pointer}
+.report-actions .report-secondary{background:var(--t-surface2);color:var(--t-text);border:1px solid var(--t-border)}
+.report-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,520px),1fr));gap:18px}
+.report-card{padding:18px;min-width:0}
+.report-card h3{margin:0 0 12px;color:var(--t-accent);font-size:17px}
+.report-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(125px,1fr));gap:10px;margin-bottom:14px}
+.report-kpi{padding:11px;border:1px solid var(--t-border);border-radius:10px;background:color-mix(in srgb,var(--t-surface2) 84%,transparent)}
+.report-kpi strong{display:block;color:var(--t-accent);font-size:19px}
+.report-kpi span{color:var(--t-muted);font-size:11px}
+.report-table-wrap{overflow:auto}
+.report-table{border-collapse:collapse;width:100%;min-width:560px;margin:0}
+.report-table thead tr{background:linear-gradient(90deg,var(--t-head),color-mix(in srgb,var(--t-head) 76%,var(--t-accent)),var(--t-head))}
+.report-table th,.report-table td{padding:9px 10px;border-bottom:1px solid var(--t-border);color:var(--t-text);text-align:left;font-size:12.5px}
+.report-table th{color:#fff;background:transparent;font-size:11px;text-transform:uppercase;letter-spacing:.04em}
+.report-table tbody tr:nth-child(even){background:color-mix(in srgb,var(--t-surface2) 72%,transparent)}
+.report-table .report-print-link{color:var(--t-accent);font-weight:700}
+.report-note,.report-empty{margin:10px 0 0;color:var(--t-muted);font-size:12px}
+.report-alert{padding:10px 12px;margin-bottom:10px;border-radius:8px;background:var(--t-soft);color:var(--t-text2)}
+.report-legacy{margin-top:20px;padding:14px}
+.report-legacy summary{cursor:pointer;color:var(--t-accent);font-weight:700}
+.report-legacy .report-grid{margin-top:14px}
+@media print{
+  .top-header,.sidebar,.d3-hero,.report-filters,.report-legacy{display:none!important}
+  .app-layout{display:block!important;margin:0!important;min-height:0!important}
+  .main-content{margin:0!important;padding:0!important;width:100%!important}
+  .report-grid{display:block}
+  .report-card{break-inside:avoid;margin:0 0 12mm;box-shadow:none;background:#fff;border:1px solid #bbb}
+  .report-table{min-width:0}
+}
+@media(max-width:600px){.report-card{padding:13px}.report-filter-grid{grid-template-columns:1fr 1fr}}
+</style>
+<div class="report-page">
+  <form class="report-filters" method="get" action="/report">
+    <div class="report-filter-grid">
+      <div><label for="report-type">Report type</label><select id="report-type" name="report_type">
+        {% for key, label in report_types.items() %}<option value="{{ key }}" {% if report_type == key %}selected{% endif %}>{{ label }}</option>{% endfor %}
+      </select></div>
+      <div><label for="report-start">Start date</label><input id="report-start" type="date" name="start_date" value="{{ start_date }}"></div>
+      <div><label for="report-end">End date</label><input id="report-end" type="date" name="end_date" value="{{ end_date }}"></div>
+      <div><label for="report-status">Status</label><select id="report-status" name="status"><option value="">All statuses</option>
+        {% for value in status_options %}<option value="{{ value }}" {% if status == value %}selected{% endif %}>{{ value }}</option>{% endfor %}
+      </select></div>
+      <div><label for="report-search">Search</label><input id="report-search" type="search" name="search" value="{{ search }}" maxlength="120" placeholder="Name, type, details..."></div>
+      <div><label for="report-role">Role</label><select id="report-role" name="role"><option value="">All roles</option>
+        {% for value in role_options %}<option value="{{ value }}" {% if role == value %}selected{% endif %}>{{ value }}</option>{% endfor %}
+      </select></div>
+      <div><label for="report-department">Department</label><select id="report-department" name="department" {% if not department_available %}disabled{% endif %}>
+        <option value="">{% if department_available %}All departments{% else %}Not in current schema{% endif %}</option>
+        {% for value in department_options %}<option value="{{ value }}" {% if department == value %}selected{% endif %}>{{ value }}</option>{% endfor %}
+      </select></div>
+      <div><label for="report-requester">Requester</label><input id="report-requester" type="search" name="requester" value="{{ requester }}" maxlength="100" placeholder="Requester name"></div>
+    </div>
+    <div class="report-actions">
+      <button type="submit">Apply</button>
+      <button type="button" class="report-secondary" onclick="window.print()">Print</button>
+      <button type="submit" class="report-secondary" name="export" value="csv">Export CSV</button>
+      <button type="submit" class="report-secondary" name="export" value="xlsx">Export Excel</button>
+    </div>
+  </form>
+  {% for error in errors %}<div class="report-alert">{{ error }}</div>{% endfor %}
+  <div class="report-grid">
+    {% for section in sections %}
+    {% if report_type == 'all' or report_type == section.key %}
+    <section class="report-card" data-report-section="{{ section.key }}">
+      <h3>{{ section.title }}</h3>
+      {% if section.kpis %}<div class="report-kpis">{% for kpi in section.kpis %}
+        <div class="report-kpi"><strong>{{ kpi[1] }}</strong><span>{{ kpi[0] }}</span></div>
+      {% endfor %}</div>{% endif %}
+      {% for table in section.tables %}
+        <h4>{{ table.title }}</h4>
+        {% if table.rows %}<div class="report-table-wrap"><table class="report-table">
+          <thead><tr>{% for header in table.headers %}<th>{{ header }}</th>{% endfor %}</tr></thead>
+          <tbody>{% for row in table.rows %}<tr>
+            {% for cell in row.cells %}<td>{% if table.printable and loop.last and cell %}<a class="report-print-link" href="{{ cell }}" target="_blank" rel="noopener">Print</a>{% else %}{{ cell }}{% endif %}</td>{% endfor %}
+          </tr>{% endfor %}</tbody>
+        </table></div>{% else %}<div class="report-empty">No data is available for this period.</div>{% endif %}
+      {% endfor %}
+      {% if section.notes %}<p class="report-note">{{ section.notes }}</p>{% endif %}
+    </section>
+    {% endif %}
+    {% endfor %}
+  </div>
+  <details class="report-legacy"><summary>Existing monthly printable reports</summary>
+    <div class="report-grid">{{ existing_cards|safe }}</div>
+  </details>
+</div>'''
 
 
 @app.route('/report/<kind>')
