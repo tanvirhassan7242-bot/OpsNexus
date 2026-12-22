@@ -1,5 +1,6 @@
-from flask import Flask, render_template_string, request, redirect, url_for, session, jsonify, g, has_request_context, Response
+from flask import Flask, render_template, render_template_string, request, redirect, url_for, session, jsonify, g, has_request_context, Response
 import base64
+import binascii
 import sqlite3
 try:
     import importlib
@@ -30,6 +31,7 @@ import requests
 from concurrent.futures import ThreadPoolExecutor
 from itsdangerous import URLSafeTimedSerializer
 from functools import lru_cache
+from PIL import Image, ImageDraw, ImageFont
 from pptx import Presentation
 from pptx.dml.color import RGBColor
 from pptx.enum.shapes import MSO_SHAPE
@@ -4174,19 +4176,13 @@ def dashboard():
         if request.args.get('show_add_member') == '1' and perm('members', 'add'):
             content_area += '<script>document.body.style.overflow = "hidden";</script>'
     elif tab == 'ai_slide':
-            slide_data = '''''
-                <div style="background: var(--surface); border-radius: 8px; padding: 16px; margin: 16px 0; border-left: 4px solid var(--accent);">
-                  <div style="font-weight: 600; color: var(--text); font-size: 14px; margin-bottom: 8px;">{esc(s.get('title', 'Slide'))}</div>
-                  <div style="font-size: 12px; color: var(--muted); margin-bottom: 8px;">{esc(s.get('created', 'No date'))}</div>
-                  <div style="font-size: 13px; color: var(--muted); line-height: 1.5;">{esc(s.get('content', ''))}</div>
-                </div>'''''
-            content_area = '''''
-                <div style="padding: 24px; background: var(--background); color: var(--text); min-height: 400px;">
-                  <div style="background: var(--surface); border-radius: 8px; padding: 16px; margin: 24px 0; border-left: 4px solid var(--accent);">
-                    <div style="font-size: 14px; color: var(--muted);">Recent Slides</div>
-                    {slide_data}
-                  </div>
-                </div>'''  # ai_slide content_area assignment
+        content_area = render_template(
+            'ai_slide.html',
+            slide_types=SLIDE_TYPES,
+            slide_themes=SLIDE_THEMES,
+            slide_user=session.get('name') or session.get('user') or 'User',
+            slide_user_url='/dashboard?tab=users' if perm('users', 'view') else '/dashboard?tab=overview',
+        )
     elif tab == 'requisitions':
         req_rows = ""
         if requisitions:
@@ -5176,36 +5172,32 @@ def dashboard():
             elif tab == 'ai_slide':
                 _slide_store = slide_load()
                 _slide_store = _slide_store if isinstance(_slide_store, dict) else {}
-                _slide_history = _slide_store.get('h', {})
                 _slide_counters = _slide_store.get('c', {})
                 _visible_owners = None if is_hr() or is_owner() else {
-                    str(session.get('user_id') or session.get('username') or '')}
+                    str(session.get('user_id') or session.get('username') or session.get('user') or '')}
                 _today = bd_now().date()
-                _saved_decks = 0
-                _recent_decks = 0
-                _slide_owners = set()
-                if isinstance(_slide_history, dict):
-                    for _history_key, _history_entries in _slide_history.items():
-                        _owner = str(_history_key)[len('slide:hist:'):] if str(_history_key).startswith('slide:hist:') else ''
-                        if not _owner or not isinstance(_history_entries, dict):
-                            continue
-                        if _visible_owners is not None and _owner not in _visible_owners:
-                            continue
-                        for _raw_deck in _history_entries.values():
-                            if not isinstance(_raw_deck, str):
-                                continue
-                            try:
-                                _deck = json.loads(_raw_deck)
-                                if not isinstance(_deck, dict):
-                                    continue
-                                _created_ts = int(_deck.get('created') or _deck.get('updated') or 0)
-                                _created_day = _DT.fromtimestamp(_created_ts).date() if _created_ts else None
-                            except (ValueError, TypeError, OverflowError, OSError):
-                                continue
-                            _saved_decks += 1
-                            _slide_owners.add(_owner)
-                            if _created_day and (_today - _TD(days=6)) <= _created_day <= _today:
-                                _recent_decks += 1
+                _history_conn = slide_history_connection()
+                try:
+                    _recent_start = int((_DT.now(_TZ.utc) - _TD(days=6)).timestamp())
+                    if _visible_owners is None:
+                        _history_metrics = _history_conn.execute(
+                            """SELECT COUNT(*), COUNT(DISTINCT user_id),
+                                      SUM(CASE WHEN created >= ? THEN 1 ELSE 0 END)
+                               FROM ai_slide_history""",
+                            (_recent_start,),
+                        ).fetchone()
+                    else:
+                        _history_metrics = _history_conn.execute(
+                            """SELECT COUNT(*), COUNT(DISTINCT user_id),
+                                      SUM(CASE WHEN created >= ? THEN 1 ELSE 0 END)
+                               FROM ai_slide_history WHERE user_id = ?""",
+                            (_recent_start, next(iter(_visible_owners))),
+                        ).fetchone()
+                finally:
+                    _history_conn.close()
+                _saved_decks = int((_history_metrics or (0, 0, 0))[0] or 0)
+                _recent_decks = int((_history_metrics or (0, 0, 0))[2] or 0)
+                _slide_owner_count = int((_history_metrics or (0, 0, 0))[1] or 0)
                 _generated_today = 0
                 if isinstance(_slide_counters, dict):
                     for _counter_key, _count in _slide_counters.items():
@@ -5220,7 +5212,7 @@ def dashboard():
                     ('Saved decks', _saved_decks, '▣', 'primary', ''),
                     ('Generated today', _generated_today, '✦', 'approved', ''),
                     ('Recent 7 days', _recent_decks, '◷', 'pending', ''),
-                    ('Deck owners', len(_slide_owners), '👤', 'rejected', ''),
+                    ('Deck owners', _slide_owner_count, '👤', 'rejected', ''),
                 ]
             elif tab == 'settings' and _fund_view:
                 _fund_summary = (0, 0, 0, 0)
@@ -5384,8 +5376,8 @@ def dashboard():
             {('<a href="/dashboard?tab=employees" class="' + ('active' if tab == 'employees' else '') + '">👥 All Members List <span>›</span></a>') if _can_mem else ''}
             {('<a href="/dashboard?tab=requisitions" class="' + ('active' if tab == 'requisitions' else '') + '">📋 Office Requisition <span>›</span></a>') if _can_req else ''}
             {users_nav_html}
-            {'<a href="/dashboard?tab=ai_slide" class="' + ('active' if tab == 'ai_slide' else '') + '">🤖 AI Slide <span>›</span></a>'}
             {settings_nav_html}
+            {'<a href="/dashboard?tab=ai_slide" class="' + ('active' if tab == 'ai_slide' else '') + '">🤖 AI Slide <span>›</span></a>'}
             {('<a href="/dashboard?tab=reports" class="' + ('active' if tab == 'reports' else '') + '">📑 Report <span>›</span></a>') if perm('reports', 'view') else ''}
         </div>
         <div class="main-content">
@@ -5604,10 +5596,17 @@ SLIDE_DAILY = int(os.environ.get("DAILY_LIMIT", "5"))
 SLIDE_REGEN = int(os.environ.get("DAILY_REGEN", "40"))
 SLIDE_PERSISTENT = bool(os.environ.get("UPSTASH_REDIS_REST_URL") and os.environ.get("UPSTASH_REDIS_REST_TOKEN"))
 
+SLIDE_TYPES = (
+    "Education", "Business Pitch", "Project Report", "Marketing Plan",
+    "Research", "Product Launch", "Portfolio",
+)
+
 SLIDE_THEMES = {
-    "Midnight": ("#0b1026", "#151c3b", "#1f2a44", "#3b82f6", "#ffffff"),
-    "Sunset": ("#45111b", "#7a2b3a", "#a63d4f", "#f97316", "#ffffff"),
-    "Forest": ("#0f2d1e", "#1f4d3e", "#2e7d5b", "#10b981", "#ffffff"),
+    "Midnight": ("0B1026", "1E2A5A", "1B2450", "5EEAD4", "F4F7FF"),
+    "Ivory": ("FBF8F1", "EDE6D6", "FFFFFF", "C2410C", "26221C"),
+    "Emerald": ("052E2B", "0F5C4F", "0E4A41", "FBBF24", "F0FDF9"),
+    "Royal": ("1E0B36", "4C1D95", "351663", "F0ABFC", "FAF5FF"),
+    "Sky": ("EFF6FF", "CFE2FF", "FFFFFF", "1D4ED8", "12213D"),
 }
 
 def slide_redis(*cmd):
@@ -5710,7 +5709,7 @@ def slide_next_utc_midnight():
     return (_DT.now(_TZ.utc) + _TD(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
 
 def slide_quota_left(kind):
-    if session.get("role") == "Admin":
+    if session.get("role") == "Admin" or is_owner():
         return True, 0, None
     try:
         name = session.get("user_id", "") or session.get("username", "")
@@ -5733,17 +5732,22 @@ def slide_clip(v, n):
 def slide_clean_slide(sl):
     sl = sl if isinstance(sl, dict) else {}
     bl = sl.get("bullets") if isinstance(sl.get("bullets"), list) else []
-    return {"title": slide_clip(sl.get("title"), 150), "emoji": slide_clip(sl.get("emoji"), 8) or "\u2728",
-            "image": slide_clip(sl.get("image"), 80), "notes": slide_clip(sl.get("notes"), 800),
-            "bullets": [slide_clip(b, 200) for b in bl[:6]]}
+    return {"title": slide_clip(sl.get("title"), 150), "subtitle": slide_clip(sl.get("subtitle"), 250),
+            "emoji": slide_clip(sl.get("emoji"), 8) or "\u2728",
+            "image": slide_clip(sl.get("image", sl.get("image_query")), 120),
+            "notes": slide_clip(sl.get("notes", sl.get("speaker_notes")), 800),
+            "bullets": [slide_clip(b, 200) for b in bl[:7]]}
 
 def slide_clean_deck(d):
     d = d if isinstance(d, dict) else {}
     sl = d.get("slides") if isinstance(d.get("slides"), list) else []
     return {"title": slide_clip(d.get("title"), 150), "subtitle": slide_clip(d.get("subtitle"), 250),
-            "emoji": slide_clip(d.get("emoji"), 8) or "\u2728", "image": slide_clip(d.get("image"), 80),
+            "emoji": slide_clip(d.get("emoji"), 8) or "\u2728",
+            "image": slide_clip(d.get("image", d.get("image_query")), 120),
             "notes": slide_clip(d.get("notes"), 800), "lang": slide_clip(d.get("lang"), 10),
-            "pics": d.get("pics") is not False, "slides": [slide_clean_slide(x) for x in sl[:12]]}
+            "pics": d.get("pics") is not False,
+            "presentation_type": slide_clip(d.get("presentation_type"), 40),
+            "slides": [slide_clean_slide(x) for x in sl[:14]]}
 
 def slide_hash_pw(pw, salt):
     return hashlib.pbkdf2_hmac("sha256", pw.encode(), bytes.fromhex(salt), 200_000).hex()
@@ -5751,22 +5755,75 @@ def slide_hash_pw(pw, salt):
 def slide_check_pw(pw, rec):
     return hmac.compare_digest(slide_hash_pw(pw, rec["salt"]), rec["hash"])
 
-def slide_photo(query, topic=""):
-    key = os.environ.get("PEXELS_API_KEY")
-    if not key:
-        return None
-    for q in (query, topic):
-        if not q:
-            continue
-        try:
-            r = requests.get("https://api.pexels.com/v1/search", headers={"Authorization": key},
-                             params={"query": q, "per_page": 1, "orientation": "landscape"}, timeout=10)
-            img = requests.get(r.json()["photos"][0]["src"]["large"], timeout=15)
-            img.raise_for_status()
-            return img.content
-        except Exception:
-            continue
-    return None
+def slide_generated_art(query, theme):
+    colors = SLIDE_THEMES.get(theme, SLIDE_THEMES["Midnight"])
+    bg1 = tuple(int(colors[0][i:i + 2], 16) for i in (0, 2, 4))
+    bg2 = tuple(int(colors[1][i:i + 2], 16) for i in (0, 2, 4))
+    accent = tuple(int(colors[3][i:i + 2], 16) for i in (0, 2, 4))
+    image = Image.new("RGB", (1200, 675))
+    draw = ImageDraw.Draw(image)
+    for y in range(image.height):
+        ratio = y / max(1, image.height - 1)
+        color = tuple(int(bg1[i] * (1 - ratio) + bg2[i] * ratio) for i in range(3))
+        draw.line((0, y, image.width, y), fill=color)
+    draw = ImageDraw.Draw(image, "RGBA")
+    draw.ellipse((680, -180, 1300, 440), fill=(*accent, 55))
+    draw.ellipse((760, 260, 1210, 710), fill=(*accent, 32))
+    draw.rounded_rectangle((95, 88, 1105, 587), radius=42, outline=(*accent, 100), width=3)
+    for i, width in enumerate((430, 330, 250)):
+        y = 410 + i * 31
+        draw.rounded_rectangle((145, y, 145 + width, y + 11), radius=6, fill=(*accent, 190 - i * 35))
+    query_lower = str(query or "").lower()
+    if any(word in query_lower for word in ("climate", "environment", "energy", "planet")):
+        draw.ellipse((775, 155, 1035, 415), outline=(*accent, 220), width=11)
+        draw.arc((820, 155, 990, 415), 70, 290, fill=(255, 255, 255, 190), width=7)
+        draw.arc((775, 230, 1035, 340), 0, 180, fill=(255, 255, 255, 190), width=7)
+        draw.polygon(((890, 295), (955, 230), (965, 310), (900, 350)), fill=(*accent, 195))
+        draw.line((890, 345, 968, 255), fill=(255, 255, 255, 210), width=6)
+    elif any(word in query_lower for word in ("delivery", "food", "app", "launch")):
+        draw.rounded_rectangle((830, 145, 1000, 440), radius=30, outline=(*accent, 220), width=12)
+        draw.rounded_rectangle((855, 185, 975, 365), radius=15, fill=(*accent, 75))
+        draw.ellipse((895, 390, 935, 430), fill=(255, 255, 255, 220))
+        draw.line((880, 230, 950, 230), fill=(255, 255, 255, 220), width=9)
+        draw.line((880, 265, 935, 265), fill=(*accent, 230), width=9)
+        draw.ellipse((905, 285, 950, 330), outline=(255, 255, 255, 210), width=6)
+    elif any(word in query_lower for word in ("video", "portfolio", "creative", "editing")):
+        draw.rounded_rectangle((790, 185, 1035, 365), radius=25, outline=(*accent, 220), width=11)
+        draw.polygon(((885, 225), (885, 325), (965, 275)), fill=(255, 255, 255, 220))
+        draw.line((820, 400, 1005, 400), fill=(*accent, 220), width=10)
+        draw.line((850, 430, 975, 430), fill=(255, 255, 255, 190), width=8)
+    elif any(word in query_lower for word in ("research", "science", "study")):
+        draw.ellipse((795, 170, 995, 370), outline=(*accent, 220), width=14)
+        draw.line((955, 340, 1040, 430), fill=(255, 255, 255, 220), width=18)
+        draw.arc((835, 210, 955, 330), 195, 335, fill=(255, 255, 255, 190), width=8)
+    elif any(word in query_lower for word in ("education", "class", "learning", "school")):
+        draw.polygon(((790, 205), (910, 230), (910, 410), (790, 380)), outline=(*accent, 220), fill=(*accent, 65))
+        draw.polygon(((910, 230), (1030, 205), (1030, 380), (910, 410)), outline=(255, 255, 255, 210), fill=(255, 255, 255, 35))
+        draw.line((910, 230, 910, 410), fill=(255, 255, 255, 220), width=7)
+        for y in (270, 310, 350):
+            draw.line((815, y, 880, y + 12), fill=(255, 255, 255, 190), width=6)
+            draw.line((940, y + 12, 1005, y), fill=(*accent, 225), width=6)
+    else:
+        draw.ellipse((790, 180, 1000, 390), outline=(*accent, 210), width=10)
+        draw.arc((835, 225, 1055, 445), 210, 45, fill=(255, 255, 255, 185), width=8)
+    try:
+        font_paths = (
+            "C:\\Windows\\Fonts\\segoeui.ttf",
+            "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+            "/usr/share/fonts/truetype/liberation2/LiberationSans-Regular.ttf",
+        )
+        font = next(ImageFont.truetype(path, 28) for path in font_paths if os.path.isfile(path))
+    except (OSError, StopIteration):
+        font = ImageFont.load_default()
+    label = re.sub(r"[^\x20-\x7E]", "", str(query or "Presentation")).strip()[:46] or "Presentation"
+    draw.text((145, 145), label, font=font, fill=(245, 250, 247, 235))
+    output = io.BytesIO()
+    image.save(output, format="PNG", optimize=True)
+    return output.getvalue()
+
+@lru_cache(maxsize=128)
+def slide_photo(query, topic="", theme="Midnight"):
+    return slide_generated_art(query or topic, theme)
 
 def slide_rgb(h):
     return RGBColor.from_string(h)
@@ -5830,11 +5887,11 @@ def slide_picture(slide, data, x, y, w, h):
 
 def slide_build(deck, theme, noimg=False):
     bg1, bg2, card, accent, ink = SLIDE_THEMES.get(theme, SLIDE_THEMES["Midnight"])
-    slides = deck["slides"][:12]
+    slides = deck["slides"][:14]
     topic = str(deck.get("image", ""))
-    jobs = [(topic, "")] + [(str(s.get("image", "")), topic) for s in slides]
+    jobs = [(topic, "", theme)] + [(str(s.get("image", "")), topic, theme) for s in slides]
     with ThreadPoolExecutor(6) as pool:
-        photos = [None] * len(jobs) if noimg else list(pool.map(lambda a: slide_photo(*a), jobs))
+        photos = [None] * len(jobs) if noimg else list(pool.map(lambda args: slide_photo(*args), jobs))
     prs = Presentation()
     prs.slide_width, prs.slide_height = In(13.333), In(7.5)
 
@@ -5870,11 +5927,15 @@ def slide_build(deck, theme, noimg=False):
         s.notes_slide.notes_text_frame.text = deck["notes"]
 
     for item, data in zip(slides, photos[1:]):
-        bullets = [str(b) for b in item.get("bullets", [])[:6]]
+        bullets = [str(b) for b in item.get("bullets", [])[:7]]
         s = new(str(item.get("title", "")), 1.8, 0.45, 6.0, 1.1, 30)
         badge(s, item.get("emoji"), 0.7, 0.55, 0.9, 28)
         slide_box(s, 0.7, 1.9, 7.0, 5.0, card)
-        slide_text(s, 1.0, 2.2, 6.4, 4.4, ["\u2022 " + b for b in bullets], 17 if len(bullets) >= 5 else 20, ink, gap=10)
+        if item.get("subtitle"):
+            slide_text(s, 1.0, 2.08, 6.4, 0.55, [item["subtitle"]], 12, accent)
+        slide_text(s, 1.0, 2.65 if item.get("subtitle") else 2.2, 6.4,
+                   3.9 if item.get("subtitle") else 4.4,
+                   ["\u2022 " + b for b in bullets], 16 if len(bullets) >= 6 else (17 if len(bullets) >= 5 else 20), ink, gap=8)
         visual(s, data, item.get("emoji"), 8.1, 1.9, 4.5, 5.0)
         if item.get("notes"):
             s.notes_slide.notes_text_frame.text = item["notes"]
@@ -5882,6 +5943,534 @@ def slide_build(deck, theme, noimg=False):
     prs.save(out)
     out.seek(0)
     return out
+
+def slide_current_user():
+    return str(session.get("user_id") or session.get("username") or session.get("user") or "")
+
+def slide_history_connection():
+    conn = sqlite3.connect(DB_NAME, timeout=10)
+    try:
+        conn.execute(
+            """CREATE TABLE IF NOT EXISTS ai_slide_history (
+                user_id TEXT NOT NULL,
+                id TEXT NOT NULL,
+                title TEXT NOT NULL,
+                created INTEGER NOT NULL,
+                updated INTEGER NOT NULL,
+                theme TEXT NOT NULL,
+                deck_json TEXT NOT NULL,
+                PRIMARY KEY (user_id, id)
+            )"""
+        )
+        conn.commit()
+        return conn
+    except sqlite3.Error:
+        conn.close()
+        raise
+
+def slide_fallback_deck(topic, presentation_type, language, tone, audience, detail, include_pictures, count):
+    bangla = language == "Bangla"
+    title = slide_clip(topic.strip(), 130)
+    type_icons = {
+        "Education": "📚", "Business Pitch": "💼", "Project Report": "📋",
+        "Marketing Plan": "📣", "Research": "🔬", "Product Launch": "🚀", "Portfolio": "🎨",
+    }
+    outlines_en = {
+        "Education": ["Start with the concept", "Connect it to context", "Explore a clear example", "Build understanding", "Check the evidence", "Apply the learning", "Review key takeaways", "Address common questions", "Practice the skill", "Compare perspectives", "Plan a learning activity", "Reflect on progress", "Connect to next steps", "Summarize the lesson"],
+        "Business Pitch": ["The opportunity", "Who needs this", "The proposed solution", "How it creates value", "A practical business model", "Go-to-market approach", "Execution priorities", "Risks and assumptions", "How success is measured", "The team and capabilities", "Resource priorities", "Growth opportunities", "Decision requested", "Closing case"],
+        "Project Report": ["Purpose and scope", "What was delivered", "Approach and milestones", "Current progress", "Key findings", "Outcomes and value", "Challenges and responses", "Risks to monitor", "Stakeholder impact", "Lessons learned", "Next actions", "Owners and timing", "Success measures", "Closing summary"],
+        "Marketing Plan": ["The audience and need", "Positioning and promise", "Core message", "Channel strategy", "Content approach", "Customer journey", "Campaign execution", "Budget assumptions", "Measurement framework", "Test and learn", "Retention opportunities", "Risks and mitigations", "Next campaign actions", "Plan summary"],
+        "Research": ["Research question", "Why the question matters", "Background and context", "Method and scope", "Evidence to examine", "Patterns and interpretation", "Limits and uncertainties", "Alternative explanations", "Implications", "Ethical considerations", "Further questions", "Recommended next study", "Practical relevance", "Conclusions"],
+        "Product Launch": ["The customer problem", "Product promise", "Who it serves", "Key product benefits", "Positioning and message", "Launch channels", "Release experience", "Support readiness", "Launch timeline", "Measures of success", "Risks and responses", "Feedback loop", "Growth opportunities", "Launch recap"],
+        "Portfolio": ["Your creative direction", "Selected work", "The brief and challenge", "Your process", "Key design decisions", "Tools and craft", "Impact and learning", "Range of capabilities", "Collaboration style", "What makes the work distinct", "Future direction", "Contact and next step", "Additional strengths", "Portfolio summary"],
+    }
+    outlines_bn = {
+        "Education": ["মূল ধারণাটি জানুন", "প্রেক্ষাপটের সঙ্গে যুক্ত করুন", "সহজ উদাহরণ দেখুন", "বোঝাপড়া গড়ে তুলুন", "প্রমাণ যাচাই করুন", "শেখা বিষয়টি প্রয়োগ করুন", "মূল শিক্ষা মনে রাখুন", "সাধারণ প্রশ্নের উত্তর দিন", "দক্ষতাটি অনুশীলন করুন", "ভিন্ন দৃষ্টিভঙ্গি তুলনা করুন", "শেখার কার্যক্রম পরিকল্পনা করুন", "অগ্রগতি পর্যালোচনা করুন", "পরবর্তী ধাপ নির্ধারণ করুন", "পাঠের সারাংশ"],
+        "Business Pitch": ["সুযোগটি চিহ্নিত করুন", "কারা উপকৃত হবেন", "প্রস্তাবিত সমাধান", "মূল্য তৈরির উপায়", "বাস্তবসম্মত ব্যবসায়িক মডেল", "বাজারে পৌঁছানোর পরিকল্পনা", "বাস্তবায়নের অগ্রাধিকার", "ঝুঁকি ও অনুমান", "সাফল্য পরিমাপের পদ্ধতি", "দল ও সক্ষমতা", "সম্পদের অগ্রাধিকার", "বৃদ্ধির সম্ভাবনা", "প্রয়োজনীয় সিদ্ধান্ত", "সমাপনী প্রস্তাব"],
+        "Project Report": ["উদ্দেশ্য ও পরিধি", "সম্পন্ন কাজ", "পদ্ধতি ও মাইলফলক", "বর্তমান অগ্রগতি", "মূল পর্যবেক্ষণ", "ফলাফল ও উপকারিতা", "চ্যালেঞ্জ ও প্রতিকার", "পর্যবেক্ষণযোগ্য ঝুঁকি", "অংশীজনের ওপর প্রভাব", "শেখা বিষয়", "পরবর্তী কাজ", "দায়িত্ব ও সময়সীমা", "সাফল্যের সূচক", "সমাপনী সারাংশ"],
+        "Marketing Plan": ["লক্ষ্যগোষ্ঠী ও প্রয়োজন", "ব্র্যান্ডের অবস্থান", "মূল বার্তা", "চ্যানেল পরিকল্পনা", "কনটেন্টের ধরন", "গ্রাহকের অভিজ্ঞতার ধাপ", "প্রচারণা বাস্তবায়ন", "বাজেটের অনুমান", "পরিমাপের কাঠামো", "পরীক্ষা ও শেখা", "গ্রাহক ধরে রাখার সুযোগ", "ঝুঁকি ও প্রতিকার", "পরবর্তী প্রচারণার কাজ", "পরিকল্পনার সারাংশ"],
+        "Research": ["গবেষণার প্রশ্ন", "প্রশ্নটির গুরুত্ব", "পটভূমি ও প্রেক্ষাপট", "পদ্ধতি ও পরিধি", "পর্যালোচনার প্রমাণ", "ধরণ ও ব্যাখ্যা", "সীমাবদ্ধতা ও অনিশ্চয়তা", "বিকল্প ব্যাখ্যা", "গবেষণার তাৎপর্য", "নৈতিক বিবেচনা", "পরবর্তী প্রশ্ন", "পরবর্তী গবেষণার প্রস্তাব", "বাস্তব প্রাসঙ্গিকতা", "উপসংহার"],
+        "Product Launch": ["গ্রাহকের সমস্যা", "পণ্যের প্রতিশ্রুতি", "কার জন্য তৈরি", "মূল সুবিধাগুলো", "অবস্থান ও বার্তা", "প্রচারের চ্যানেল", "পণ্য ব্যবহারের অভিজ্ঞতা", "সহায়তার প্রস্তুতি", "উন্মোচনের সময়রেখা", "সাফল্যের পরিমাপ", "ঝুঁকি ও প্রতিক্রিয়া", "মতামত সংগ্রহ", "বৃদ্ধির সুযোগ", "উন্মোচনের সারাংশ"],
+        "Portfolio": ["আপনার সৃজনশীল দৃষ্টিভঙ্গি", "নির্বাচিত কাজ", "সমস্যা ও চ্যালেঞ্জ", "আপনার কাজের প্রক্রিয়া", "গুরুত্বপূর্ণ সিদ্ধান্ত", "দক্ষতা ও সরঞ্জাম", "প্রভাব ও শেখা", "বিভিন্ন সক্ষমতা", "সহযোগিতার ধরন", "কাজের স্বাতন্ত্র্য", "ভবিষ্যৎ পরিকল্পনা", "যোগাযোগ ও পরবর্তী ধাপ", "অতিরিক্ত দক্ষতা", "পোর্টফোলিওর সারাংশ"],
+    }
+    outline = (outlines_bn if bangla else outlines_en).get(presentation_type, (outlines_bn if bangla else outlines_en)["Education"])
+    if "Concise" in detail:
+        bullet_count = 3
+    elif "Detailed" in detail:
+        bullet_count = 7
+    else:
+        bullet_count = 5
+    audience_text = audience
+    if bangla:
+        subtitle = f"{presentation_type} উপস্থাপনা · {audience_text}"
+        subtitles = [
+            "বিষয়টির প্রেক্ষাপট ও গুরুত্ব বুঝুন",
+            "কারা জড়িত এবং কী প্রয়োজন তা দেখুন",
+            "তথ্য, উদাহরণ ও অনুমান আলাদা করুন",
+            "সমাধান ও বিকল্পগুলো বিবেচনা করুন",
+            "বাস্তবসম্মত করণীয় নির্ধারণ করুন",
+            "অগ্রগতি যাচাই করার উপায় ঠিক করুন",
+        ]
+        bullet_sets = [
+            [f"“{topic}” বিষয়টির মূল ধারণা স্পষ্ট করুন", f"{audience_text}-এর জন্য এর গুরুত্ব ব্যাখ্যা করুন", "সংশ্লিষ্ট মানুষ ও প্রেক্ষাপট চিহ্নিত করুন", "উপস্থাপনার মূল প্রশ্নটি নির্ধারণ করুন", "তথ্য ও অনুমান আলাদা রাখুন", "লক্ষ্যটি সংক্ষেপে তুলে ধরুন", "বিষয়টি সহজ ও নির্দিষ্ট রাখুন"],
+            [f"“{topic}” থেকে কারা উপকৃত হন তা বলুন", "তাদের চাহিদা ও বাধা বুঝুন", "বর্তমান অভিজ্ঞতার উদাহরণ দিন", "ভিন্ন প্রয়োজনগুলো তুলনা করুন", "অন্তর্ভুক্তিমূলক দৃষ্টিভঙ্গি রাখুন", "প্রাসঙ্গিক অংশীজনের মতামত নিন", "প্রয়োজনকে অগ্রাধিকারে সাজান"],
+            ["যাচাইযোগ্য তথ্য ও সূত্র সংগ্রহ করুন", "উদাহরণ দিয়ে ধারণাটি বোঝান", "বিশ্বাসযোগ্য উৎস ব্যবহার করুন", "সীমাবদ্ধতা ও অনিশ্চয়তা উল্লেখ করুন", "ভিন্ন ব্যাখ্যা বিবেচনা করুন", "প্রমাণের সঙ্গে সিদ্ধান্ত মিলিয়ে নিন", "কোনো সংখ্যা অনুমান করে যোগ করবেন না"],
+            ["সম্ভাব্য বিকল্পগুলো তালিকাভুক্ত করুন", "প্রতিটি বিকল্পের সুবিধা দেখুন", "খরচ ও সীমাবদ্ধতা বিবেচনা করুন", "বাস্তব উদাহরণ দিয়ে যাচাই করুন", "ঝুঁকি কমানোর উপায় ভাবুন", "অংশীজনের মতামত তুলনা করুন", "সিদ্ধান্তের মানদণ্ড পরিষ্কার করুন"],
+            ["একটি বাস্তবসম্মত পরবর্তী কাজ বেছে নিন", "দায়িত্ব ও সময়সীমা নির্ধারণ করুন", "অগ্রগতি মাপার সূচক ঠিক করুন", "প্রয়োজনীয় সহায়তা চিহ্নিত করুন", "ফলাফল পর্যালোচনার সময় ঠিক করুন", "শেখা অনুযায়ী পরিকল্পনা হালনাগাদ করুন", "মূল বার্তাটি মনে রাখুন"],
+        ]
+        notes = f"এই স্লাইডে “{topic}” বিষয়ের {presentation_type.lower()} দৃষ্টিভঙ্গি তুলে ধরা হয়েছে। শ্রোতাদের প্রেক্ষাপট অনুযায়ী উদাহরণ ব্যাখ্যা করুন এবং অযাচাইকৃত তথ্যকে নিশ্চিত সত্য হিসেবে উপস্থাপন করবেন না।"
+    else:
+        subtitle = f"{tone} {presentation_type.lower()} for {audience_text}"
+        subtitles = [
+            "Set the context and clarify why this topic matters.",
+            "Identify the people involved and the needs to address.",
+            "Separate evidence, examples, and assumptions.",
+            "Compare practical options and trade-offs.",
+            "Turn the strongest insight into clear next steps.",
+            "Decide how progress and outcomes will be reviewed.",
+        ]
+        bullet_sets = [
+            [f"Define {topic} in one clear statement.", f"Explain why it matters to {audience_text.lower()}.", "Name the people and context involved.", "State the key question this deck answers.", "Separate known facts from assumptions.", "Preview the path from insight to action.", "Keep the scope focused and understandable."],
+            [f"Identify who is affected by {topic}.", "Describe the audience's needs and constraints.", "Use a familiar example to explain the context.", "Compare different stakeholder perspectives.", "Include relevant voices in the discussion.", "Prioritize needs before proposing action.", "Avoid assuming every audience has the same experience."],
+            ["Use verifiable information and credible sources.", "Explain the idea through a concrete example.", "Distinguish observations from interpretation.", "State limitations and open questions.", "Consider a reasonable alternative explanation.", "Connect conclusions directly to available evidence.", "Do not add unsupported statistics."],
+            ["List realistic options before choosing one.", "Compare benefits, costs, and constraints.", "Use an example to test each option.", "Identify risks and ways to reduce them.", "Consider how the choice affects stakeholders.", "Set clear criteria for a decision.", "Explain the trade-offs in plain language."],
+            ["Choose one practical next action.", "Assign an owner and a realistic timeline.", "Define a measure of progress.", "Identify support or resources required.", "Set a time to review the outcome.", "Update the plan when new evidence appears.", "Close with the main message."],
+        ]
+        notes = f"Use this presentation to explain {topic} through a {presentation_type.lower()} lens. Adapt examples to the audience, distinguish evidence from assumptions, and avoid presenting unverified figures as fact."
+    image_topic = re.sub(r"[^\x20-\x7E]", " ", topic).strip()
+    if not image_topic:
+        image_topic = f"{presentation_type} concept"
+    image_topic = slide_clip(re.sub(r"\s+", " ", image_topic), 60)
+    slides = []
+    for index in range(count - 1):
+        stage = index % len(bullet_sets)
+        slide_title = outline[index % len(outline)]
+        image_query = f"{image_topic} {presentation_type.lower()} concept {index + 1}".strip()
+        slides.append({
+            "title": slide_title,
+            "subtitle": subtitles[stage],
+            "emoji": type_icons.get(presentation_type, "✨"),
+            "bullets": bullet_sets[stage][:bullet_count],
+            "speaker_notes": notes,
+            "image_query": image_query[:120],
+        })
+    return {
+        "title": title,
+        "subtitle": subtitle,
+        "emoji": type_icons.get(presentation_type, "✨"),
+        "image_query": f"{image_topic} {presentation_type.lower()} visual"[:120],
+        "speaker_notes": notes,
+        "slides": slides,
+        "language": language,
+        "include_pictures": include_pictures,
+        "source": "built-in",
+    }
+
+def slide_ai_provider(system, prompt):
+    providers = []
+    if os.environ.get("GEMINI_API_KEY"):
+        providers.append(("Gemini", "gemini", os.environ["GEMINI_API_KEY"]))
+    if os.environ.get("GROQ_API_KEY"):
+        providers.append(("Groq", "https://api.groq.com/openai/v1/chat/completions", os.environ["GROQ_API_KEY"]))
+    if os.environ.get("OPENROUTER_API_KEY"):
+        providers.append(("OpenRouter", "https://openrouter.ai/api/v1/chat/completions", os.environ["OPENROUTER_API_KEY"]))
+    if os.environ.get("OPENAI_API_KEY"):
+        providers.append(("OpenAI", "https://api.openai.com/v1/chat/completions", os.environ["OPENAI_API_KEY"]))
+    deadline = time.monotonic() + 8
+    for name, endpoint, key in providers:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0.5:
+            break
+        phase_timeout = min(3, remaining / 2)
+        timeout = (phase_timeout, phase_timeout)
+        try:
+            if endpoint == "gemini":
+                response = requests.post(
+                    "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent",
+                    headers={"x-goog-api-key": key},
+                    json={
+                        "systemInstruction": {"parts": [{"text": system}]},
+                        "contents": [{"role": "user", "parts": [{"text": prompt}]}],
+                        "generationConfig": {"responseMimeType": "application/json", "maxOutputTokens": 8000},
+                    },
+                    timeout=timeout,
+                )
+                response.raise_for_status()
+                content = "".join(
+                    part.get("text", "")
+                    for part in response.json().get("candidates", [{}])[0].get("content", {}).get("parts", [])
+                    if not part.get("thought")
+                )
+            else:
+                body = {
+                    "model": "llama-3.3-70b-versatile" if name == "Groq" else ("openai/gpt-4o-mini" if name == "OpenRouter" else "gpt-4o-mini"),
+                    "messages": [{"role": "system", "content": system}, {"role": "user", "content": prompt}],
+                    "response_format": {"type": "json_object"},
+                    "temperature": 0.65,
+                }
+                headers = {"Authorization": f"Bearer {key}"}
+                if name == "OpenRouter":
+                    headers["HTTP-Referer"] = "https://opsnexus.app"
+                    headers["X-Title"] = "OpsNexus AI Slide Maker"
+                response = requests.post(endpoint, headers=headers, json=body, timeout=timeout)
+                response.raise_for_status()
+                content = response.json()["choices"][0]["message"]["content"]
+            parsed = json.loads(content[content.find("{"):content.rfind("}") + 1])
+            if isinstance(parsed, dict) and isinstance(parsed.get("slides"), list):
+                parsed["source"] = name
+                return parsed
+        except (requests.RequestException, ValueError, KeyError, IndexError, TypeError, AttributeError):
+            continue
+    return None
+
+def slide_generated_deck(raw, fallback, count, language, include_pictures):
+    if not isinstance(raw, dict) or not isinstance(raw.get("slides"), list) or not raw["slides"]:
+        return fallback
+    clean_slides = []
+    fallback_slides = fallback["slides"]
+    for index in range(count - 1):
+        candidate = raw["slides"][index] if index < len(raw["slides"]) else {}
+        if not isinstance(candidate, dict):
+            candidate = {}
+        slide = slide_clean_slide(candidate)
+        slide["image"] = slide_clip(candidate.get("image_query", candidate.get("image")), 120)
+        if len(slide["bullets"]) < 3 or not slide["title"]:
+            slide = slide_clean_slide(fallback_slides[index])
+            slide["image"] = fallback_slides[index]["image_query"]
+        slide["subtitle"] = slide_clip(candidate.get("subtitle"), 250) or fallback_slides[index]["subtitle"]
+        slide["notes"] = slide_clip(candidate.get("speaker_notes", candidate.get("notes")), 800) or fallback_slides[index]["speaker_notes"]
+        slide["bullets"] = slide["bullets"][:7]
+        clean_slides.append(slide)
+    title = slide_clip(raw.get("title"), 130) or fallback["title"]
+    subtitle = slide_clip(raw.get("subtitle"), 250) or fallback["subtitle"]
+    image_query = slide_clip(raw.get("image_query", raw.get("image")), 120) or fallback["image_query"]
+    return {
+        "title": title,
+        "subtitle": subtitle,
+        "emoji": slide_clip(raw.get("emoji"), 8) or fallback["emoji"],
+        "image_query": image_query,
+        "speaker_notes": slide_clip(raw.get("speaker_notes", raw.get("notes")), 800) or fallback["speaker_notes"],
+        "slides": [
+            {
+                "title": item["title"], "subtitle": item["subtitle"], "emoji": item["emoji"],
+                "bullets": item["bullets"], "speaker_notes": item["notes"],
+                "image_query": item["image"],
+            }
+            for item in clean_slides
+        ],
+        "language": language,
+        "include_pictures": include_pictures,
+        "source": raw.get("source", "AI"),
+    }
+
+@app.after_request
+def slide_api_no_store(response):
+    if request.path.startswith("/api/ai-slide/"):
+        response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
+        response.headers["Pragma"] = "no-cache"
+    return response
+
+@app.post("/api/ai-slide/generate")
+def api_ai_slide_generate():
+    if not slide_allowed():
+        return jsonify(error="Please log in again."), 401
+    allowed, used, limit = slide_quota_left("deck")
+    if not allowed:
+        return jsonify(
+            code="quota", error=f"You have used all {limit} presentations for today.",
+            limit=limit, what="presentations",
+            reset_at=slide_next_utc_midnight().isoformat(),
+        ), 429
+    data = request.get_json(silent=True) or {}
+    topic_value = data.get("topic")
+    if not isinstance(topic_value, str):
+        return jsonify(error="Enter a presentation topic."), 400
+    topic = topic_value.strip()
+    if not topic:
+        return jsonify(error="Enter a presentation topic."), 400
+    if len(topic) > 2000:
+        return jsonify(error="The topic must be 2,000 characters or fewer."), 400
+    try:
+        count = int(data.get("num_slides", 7))
+    except (TypeError, ValueError):
+        return jsonify(error="Number of slides must be between 3 and 15."), 400
+    count = max(3, min(15, count))
+    presentation_type = str(data.get("presentation_type") or "Education")
+    if presentation_type not in SLIDE_TYPES:
+        presentation_type = "Education"
+    theme = str(data.get("theme") or "Midnight")
+    if theme not in SLIDE_THEMES:
+        theme = "Midnight"
+    selected_language = str(data.get("language") or "Auto")
+    bangla_topic = bool(re.search("[\u0980-\u09ff]", topic))
+    language = "Bangla" if selected_language in ("Bangla", "বাংলা") or (selected_language == "Auto" and bangla_topic) else "English"
+    tone = slide_clip(data.get("tone") or "Professional", 40)
+    audience = slide_clip(data.get("audience") or "General audience", 80)
+    detail = slide_clip(data.get("detail") or "Balanced (4-5 points)", 40)
+    include_pictures = data.get("include_pictures") is not False
+    fallback = slide_fallback_deck(
+        topic, presentation_type, language, tone, audience, detail, include_pictures, count,
+    )
+    system = (
+        "Create a useful, specific presentation outline as JSON only. Do not invent statistics or citations. "
+        "Return keys title, subtitle, emoji, image_query, speaker_notes, slides. Each slide has title, subtitle, "
+        "bullets, speaker_notes, image_query. Keep image_query in English, 2-6 words. Keep speaker notes in the "
+        "requested language. Include the exact number of content slides requested and 3-7 concise bullets per slide."
+    )
+    prompt = (
+        f"Presentation type: {presentation_type}\nTheme: {theme}\nLanguage: {language}\nTone: {tone}\n"
+        f"Audience: {audience}\nDetail: {detail}\nTotal slides including title slide: {count}\n"
+        f"Return exactly {count - 1} content slides; a separate title slide will be added.\nTopic: {topic}"
+    )
+    generated = slide_ai_provider(system, prompt)
+    result = slide_generated_deck(generated, fallback, count, language, include_pictures)
+    result["theme"] = theme
+    slide_bump("deck")
+    return jsonify(result)
+
+@app.get("/api/ai-slide/history")
+def api_ai_slide_history_list():
+    if not slide_allowed():
+        return jsonify(error="Please log in again."), 401
+    conn = None
+    try:
+        conn = slide_history_connection()
+        rows = conn.execute(
+            "SELECT id, title, updated, deck_json FROM ai_slide_history WHERE user_id = ? ORDER BY updated DESC",
+            (slide_current_user(),),
+        ).fetchall()
+        items = []
+        for hid, title, updated, deck_json in rows:
+            saved_deck = json.loads(deck_json)
+            items.append({"id": hid, "title": title, "updated": updated, "slides": len(saved_deck.get("slides", [])) + 1})
+        return jsonify(items=items)
+    except (sqlite3.Error, ValueError, TypeError):
+        return jsonify(error="Could not load presentation history."), 500
+    finally:
+        if conn:
+            conn.close()
+
+@app.get("/api/ai-slide/history/<history_id>")
+def api_ai_slide_history_get(history_id):
+    if not slide_allowed():
+        return jsonify(error="Please log in again."), 401
+    if not re.fullmatch(r"[a-f0-9]{16}", history_id):
+        return jsonify(error="That presentation was not found."), 404
+    conn = None
+    try:
+        conn = slide_history_connection()
+        row = conn.execute(
+            "SELECT deck_json, theme FROM ai_slide_history WHERE user_id = ? AND id = ?",
+            (slide_current_user(), history_id),
+        ).fetchone()
+        if not row:
+            return jsonify(error="That presentation was not found."), 404
+        return jsonify(id=history_id, deck=json.loads(row[0]), theme=row[1])
+    except (sqlite3.Error, ValueError, TypeError):
+        return jsonify(error="Could not open that presentation."), 500
+    finally:
+        if conn:
+            conn.close()
+
+@app.post("/api/ai-slide/history")
+def api_ai_slide_history_save():
+    if not slide_allowed():
+        return jsonify(error="Please log in again."), 401
+    data = request.get_json(silent=True) or {}
+    deck = slide_clean_deck(data.get("deck"))
+    if not deck["slides"]:
+        return jsonify(error="Nothing to save."), 400
+    theme = data.get("theme")
+    if not isinstance(theme, str) or theme not in SLIDE_THEMES:
+        theme = "Midnight"
+    conn = None
+    try:
+        conn = slide_history_connection()
+        now = int(time.time())
+        user_id = slide_current_user()
+        history_id = str(data.get("id") or "")
+        if not re.fullmatch(r"[a-f0-9]{16}", history_id):
+            history_id = secrets.token_hex(8)
+        existing = conn.execute(
+            "SELECT created FROM ai_slide_history WHERE user_id = ? AND id = ?",
+            (user_id, history_id),
+        ).fetchone()
+        created = existing[0] if existing else now
+        conn.execute(
+            """INSERT INTO ai_slide_history(user_id,id,title,created,updated,theme,deck_json)
+               VALUES(?,?,?,?,?,?,?)
+               ON CONFLICT(user_id,id) DO UPDATE SET
+               title=excluded.title, updated=excluded.updated, theme=excluded.theme, deck_json=excluded.deck_json""",
+            (user_id, history_id, deck["title"] or "Untitled presentation", created, now, theme, json.dumps(deck, ensure_ascii=False)),
+        )
+        stale = conn.execute(
+            "SELECT id FROM ai_slide_history WHERE user_id = ? ORDER BY updated DESC LIMIT -1 OFFSET 30",
+            (user_id,),
+        ).fetchall()
+        if stale:
+            conn.executemany(
+                "DELETE FROM ai_slide_history WHERE user_id = ? AND id = ?",
+                [(user_id, row[0]) for row in stale],
+            )
+        conn.commit()
+        return jsonify(id=history_id)
+    except sqlite3.Error:
+        if conn:
+            conn.rollback()
+        return jsonify(error="Could not save this presentation to history."), 500
+    finally:
+        if conn:
+            conn.close()
+
+@app.post("/api/ai-slide/history/delete")
+def api_ai_slide_history_delete():
+    if not slide_allowed():
+        return jsonify(error="Please log in again."), 401
+    history_id = str((request.get_json(silent=True) or {}).get("id") or "")
+    if not re.fullmatch(r"[a-f0-9]{16}", history_id):
+        return jsonify(error="That presentation was not found."), 404
+    conn = None
+    try:
+        conn = slide_history_connection()
+        cursor = conn.execute(
+            "DELETE FROM ai_slide_history WHERE user_id = ? AND id = ?",
+            (slide_current_user(), history_id),
+        )
+        conn.commit()
+        if cursor.rowcount == 0:
+            return jsonify(error="That presentation was not found."), 404
+        return jsonify(ok=True)
+    except sqlite3.Error:
+        if conn:
+            conn.rollback()
+        return jsonify(error="Could not delete that presentation."), 500
+    finally:
+        if conn:
+            conn.close()
+
+@app.get("/api/ai-slide/photo")
+def api_ai_slide_photo():
+    if not slide_allowed():
+        return jsonify(error="Please log in again."), 401
+    query = request.args.get("q", "")[:120]
+    topic = request.args.get("t", "")[:120]
+    theme = request.args.get("theme", "Midnight")
+    if theme not in SLIDE_THEMES:
+        theme = "Midnight"
+    data = slide_photo(query, topic, theme)
+    try:
+        with Image.open(io.BytesIO(data)) as image:
+            mimetype = "image/png" if image.format == "PNG" else "image/jpeg"
+    except (OSError, ValueError):
+        return jsonify(error="Could not create the slide image."), 500
+    return Response(data, mimetype=mimetype, headers={"Cache-Control": "private, max-age=3600"})
+
+@app.post("/api/ai-slide/export/pptx")
+def api_ai_slide_export_pptx():
+    if not slide_allowed():
+        return jsonify(error="Please log in again."), 401
+    data = request.get_json(silent=True) or {}
+    deck = slide_clean_deck(data.get("deck"))
+    theme = data.get("theme")
+    if not isinstance(theme, str) or theme not in SLIDE_THEMES:
+        theme = "Midnight"
+    if not deck["slides"]:
+        return jsonify(error="Create a presentation before exporting."), 400
+    output = slide_build(deck, theme, noimg=not deck["pics"])
+    return send_file(
+        output, as_attachment=True, download_name="presentation.pptx",
+        mimetype="application/vnd.openxmlformats-officedocument.presentationml.presentation",
+    )
+
+@app.post("/api/ai-slide/export/xlsx")
+def api_ai_slide_export_xlsx():
+    if not slide_allowed():
+        return jsonify(error="Please log in again."), 401
+    from openpyxl import Workbook
+    from openpyxl.styles import Alignment, Font, PatternFill
+
+    data = request.get_json(silent=True) or {}
+    deck = slide_clean_deck(data.get("deck"))
+    theme = data.get("theme")
+    if not isinstance(theme, str) or theme not in SLIDE_THEMES:
+        theme = "Midnight"
+    if not deck["slides"]:
+        return jsonify(error="Create a presentation before exporting."), 400
+    colors = SLIDE_THEMES[theme]
+    workbook = Workbook()
+    sheet = workbook.active
+    sheet.title = "Presentation"
+    sheet.append(["Slide #", "Title", "Key Points", "Image Query", "Speaker Notes"])
+    sheet.append([1, deck["title"], deck["subtitle"], deck["image"], deck["notes"]])
+    for number, item in enumerate(deck["slides"], start=2):
+        sheet.append([
+            number, item["title"], "\n".join(f"• {bullet}" for bullet in item["bullets"]),
+            item["image"], item["notes"],
+        ])
+    for row in sheet.iter_rows():
+        for cell in row:
+            if isinstance(cell.value, str):
+                cell.data_type = "s"
+            cell.font = Font(name="Calibri", bold=cell.row == 1, color=colors[4])
+            cell.alignment = Alignment(wrap_text=True, vertical="top")
+    for cell in sheet[1]:
+        cell.fill = PatternFill("solid", fgColor=colors[3])
+        cell.font = Font(name="Calibri", bold=True, color=colors[0] if theme not in ("Ivory", "Sky") else colors[4])
+    for column, width in zip("ABCDE", (9, 36, 68, 34, 58)):
+        sheet.column_dimensions[column].width = width
+    sheet.freeze_panes = "A2"
+    sheet.auto_filter.ref = sheet.dimensions
+    output = io.BytesIO()
+    workbook.save(output)
+    output.seek(0)
+    return send_file(
+        output, as_attachment=True, download_name="presentation.xlsx",
+        mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    )
+
+@app.post("/api/ai-slide/export/pdf")
+def api_ai_slide_export_pdf():
+    if not slide_allowed():
+        return jsonify(error="Please log in again."), 401
+    from reportlab.lib.utils import ImageReader
+    from reportlab.pdfgen import canvas
+
+    images = (request.get_json(silent=True) or {}).get("images")
+    if not isinstance(images, list) or not 3 <= len(images) <= 15:
+        return jsonify(error="PDF export requires between 3 and 15 rendered slides."), 400
+    page_images = []
+    total_bytes = 0
+    for value in images:
+        if not isinstance(value, str) or len(value) > 4_000_000:
+            return jsonify(error="A rendered slide image is invalid or too large."), 400
+        match = re.fullmatch(r"data:image/(?:jpeg|png);base64,([A-Za-z0-9+/=]+)", value)
+        if not match:
+            return jsonify(error="A rendered slide image has an unsupported format."), 400
+        try:
+            image_data = base64.b64decode(match.group(1), validate=True)
+        except (ValueError, binascii.Error):
+            return jsonify(error="A rendered slide image could not be decoded."), 400
+        total_bytes += len(image_data)
+        if total_bytes > 24_000_000:
+            return jsonify(error="The rendered presentation is too large to export."), 413
+        try:
+            with Image.open(io.BytesIO(image_data)) as image:
+                if image.format not in ("JPEG", "PNG"):
+                    return jsonify(error="A rendered slide image has an unsupported format."), 400
+                if image.width > 5000 or image.height > 5000:
+                    return jsonify(error="A rendered slide image exceeds the supported dimensions."), 413
+                image.verify()
+        except (OSError, ValueError):
+            return jsonify(error="A rendered slide image is not valid."), 400
+        page_images.append(image_data)
+    output = io.BytesIO()
+    pdf = canvas.Canvas(output, pagesize=(960, 540), pageCompression=1)
+    for image_data in page_images:
+        pdf.drawImage(ImageReader(io.BytesIO(image_data)), 0, 0, width=960, height=540, preserveAspectRatio=False)
+        pdf.showPage()
+    pdf.save()
+    output.seek(0)
+    return send_file(output, as_attachment=True, download_name="presentation.pdf", mimetype="application/pdf")
 
 @app.route('/api/generate', methods=['POST'])
 def api_generate():
@@ -6047,10 +6636,13 @@ def api_hist_delete():
 def api_photo():
     if not slide_allowed():
         return jsonify(error="Please log in again."), 401
-    data = slide_photo(request.args.get("q", "")[:80], request.args.get("t", "")[:80])
-    if not data:
-        return jsonify(error="No photo"), 404
-    return Response(data, mimetype="image/jpeg", headers={"Cache-Control": "private, max-age=3600"})
+    theme = request.args.get("theme", "Midnight")
+    if theme not in SLIDE_THEMES:
+        theme = "Midnight"
+    data = slide_photo(request.args.get("q", "")[:80], request.args.get("t", "")[:80], theme)
+    with Image.open(io.BytesIO(data)) as image:
+        mimetype = "image/png" if image.format == "PNG" else "image/jpeg"
+    return Response(data, mimetype=mimetype, headers={"Cache-Control": "private, max-age=3600"})
 
 @app.post('/api/excel')
 def api_excel():
@@ -7448,34 +8040,34 @@ def _report_build_data(args):
                       for row in users}
     visible_slide_owners = None
     if not (is_hr() or is_owner()):
-        visible_slide_owners = {str(session.get('user_id') or session.get('username') or '')}
-    slide_history = slide_store.get('h', {})
-    if isinstance(slide_history, dict):
-        for history_key, entries in slide_history.items():
-            prefix = 'slide:hist:'
-            if not str(history_key).startswith(prefix) or not isinstance(entries, dict):
+        visible_slide_owners = {str(session.get('user_id') or session.get('username') or session.get('user') or '')}
+    slide_history_conn = None
+    try:
+        slide_history_conn = slide_history_connection()
+        if visible_slide_owners is None:
+            history_rows = slide_history_conn.execute(
+                "SELECT user_id, title, created, updated FROM ai_slide_history ORDER BY updated DESC"
+            ).fetchall()
+        else:
+            history_rows = slide_history_conn.execute(
+                "SELECT user_id, title, created, updated FROM ai_slide_history WHERE user_id = ? ORDER BY updated DESC",
+                (next(iter(visible_slide_owners)),),
+            ).fetchall()
+        for owner, saved_title, created_ts, updated_ts in history_rows:
+            created_day = _DT.fromtimestamp(int(created_ts)).strftime('%Y-%m-%d') if created_ts else ''
+            updated_day = _DT.fromtimestamp(int(updated_ts)).strftime('%Y-%m-%d') if updated_ts else ''
+            if created_day and not start <= created_day <= end:
                 continue
-            owner = str(history_key)[len(prefix):]
-            if visible_slide_owners is not None and owner not in visible_slide_owners:
+            title = str(saved_title or 'Untitled')[:150]
+            if search and search.lower() not in (title + ' ' + owner).lower():
                 continue
-            for raw in entries.values():
-                if not isinstance(raw, str):
-                    continue
-                try:
-                    deck = json.loads(raw)
-                    created_ts = int(deck.get('created') or deck.get('updated') or 0)
-                    updated_ts = int(deck.get('updated') or created_ts)
-                    created_day = _DT.fromtimestamp(created_ts).strftime('%Y-%m-%d') if created_ts else ''
-                    updated_day = _DT.fromtimestamp(updated_ts).strftime('%Y-%m-%d') if updated_ts else ''
-                except (ValueError, TypeError, OverflowError, OSError):
-                    continue
-                if created_day and not start <= created_day <= end:
-                    continue
-                title = str(deck.get('title') or 'Untitled')[:150]
-                if search and search.lower() not in (title + ' ' + owner).lower():
-                    continue
-                slide_rows.append([title, app_user_names.get(owner, owner or 'Unknown'),
-                                   created_day or 'Unknown', updated_day or 'Unknown', 'Saved'])
+            slide_rows.append([title, app_user_names.get(owner, owner or 'Unknown'),
+                               created_day or 'Unknown', updated_day or 'Unknown', 'Saved'])
+    except sqlite3.Error:
+        slide_notes.append('Saved slide history could not be read from SQLite.')
+    finally:
+        if slide_history_conn:
+            slide_history_conn.close()
     slide_counters = slide_store.get('c', {})
     if isinstance(slide_counters, dict):
         for counter_key, count in slide_counters.items():
@@ -7487,10 +8079,8 @@ def _report_build_data(args):
                 continue
             if start <= generated_day <= end:
                 generated_count += int(count or 0) if str(count or '0').isdigit() else 0
-    if SLIDE_PERSISTENT and not slide_rows:
-        slide_notes.append('Remote Redis history is not enumerated; no local saved-slide history is available.')
-    elif not slide_rows:
-        slide_notes.append('No saved slide history is available in local storage.')
+    if not slide_rows and not slide_notes:
+        slide_notes.append('No saved slide history is available in SQLite.')
     sections.append({
         'key': 'ai_slides', 'title': REPORT_TYPES['ai_slides'],
         'kpis': [['Generated in period', generated_count], ['Saved decks listed', len(slide_rows)]],
