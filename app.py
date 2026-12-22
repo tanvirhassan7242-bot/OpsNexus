@@ -179,6 +179,34 @@ def recycle_add(conn, item_type, item_ref, title, data):
          session.get('user') or '', now))
 
 
+def recycle_delete_items(conn, item_ids):
+    source_tables = {'User': 'app_users', 'Member': 'employees', 'Requisition': 'requisitions'}
+    items = []
+    for item_id in item_ids:
+        item = conn.execute(
+            "SELECT id,item_type,item_ref,item_title FROM recycle_bin WHERE id=?", (item_id,)
+        ).fetchone()
+        if not item:
+            return None
+        items.append(item)
+
+    deleted_ids = []
+    for item in items:
+        source_table = source_tables.get(item['item_type'])
+        if source_table and item['item_ref'] is not None:
+            conn.execute(
+                "DELETE FROM %s WHERE id=?" % source_table, (item['item_ref'],)
+            )
+        conn.execute("DELETE FROM recycle_bin WHERE id=?", (item['id'],))
+        log_act(
+            conn,
+            f"{session.get('role') or 'HR'} permanently deleted {item['item_type']} "
+            f"recycle-bin item #{item['id']}: {item['item_title'] or ''}"
+        )
+        deleted_ids.append(item['id'])
+    return deleted_ids
+
+
 @app.post('/recycle-bin/permanent-delete/<int:item_id>')
 def recycle_permanent_delete(item_id):
     if not session.get('logged_in') or (session.get('role') != 'HR' and not is_owner()):
@@ -191,20 +219,63 @@ def recycle_permanent_delete(item_id):
     conn = sqlite3.connect(DB_NAME)
     conn.row_factory = sqlite3.Row
     try:
-        item = conn.execute(
-            "SELECT item_type,item_title FROM recycle_bin WHERE id=?", (item_id,)
-        ).fetchone()
-        if not item:
+        deleted_ids = recycle_delete_items(conn, [item_id])
+        if deleted_ids is None:
             return jsonify(error='Recycle Bin item was not found.'), 404
-        conn.execute("DELETE FROM recycle_bin WHERE id=?", (item_id,))
-        log_act(conn, f"HR permanently deleted {item['item_type']} recycle-bin item #{item_id}: {item['item_title'] or ''}")
         remaining = conn.execute("SELECT COUNT(*) FROM recycle_bin").fetchone()[0]
         conn.commit()
-        return jsonify(success=True, item_id=item_id, count=remaining)
+        response = jsonify(success=True, item_id=item_id, deleted_ids=deleted_ids, count=remaining)
+        response.headers['Cache-Control'] = 'no-store'
+        return response
     except sqlite3.Error:
         conn.rollback()
         app.logger.exception("Could not permanently delete recycle-bin item %s", item_id)
         return jsonify(error='Could not permanently delete this item. Please try again.'), 500
+    finally:
+        conn.close()
+
+
+@app.post('/recycle-bin/bulk-delete')
+def recycle_bulk_permanent_delete():
+    if not session.get('logged_in') or (session.get('role') != 'HR' and not is_owner()):
+        return jsonify(error='Only HR or Super Admin can permanently delete recycle-bin items.'), 403
+    expected_token = session.get('_recycle_delete_csrf')
+    supplied_token = request.headers.get('X-CSRF-Token', '')
+    if not expected_token or not secrets.compare_digest(supplied_token, expected_token):
+        return jsonify(error='Security token expired. Refresh the Recycle Bin and try again.'), 403
+
+    payload = request.get_json(silent=True)
+    requested_items = payload.get('items') if isinstance(payload, dict) else None
+    if not isinstance(requested_items, list) or not requested_items or len(requested_items) > 500:
+        return jsonify(error='Select between 1 and 500 Recycle Bin items to delete.'), 400
+    item_ids = []
+    seen_ids = set()
+    for item in requested_items:
+        item_id = item.get('id') if isinstance(item, dict) else None
+        if isinstance(item_id, bool) or not isinstance(item_id, int) or item_id < 1:
+            return jsonify(error='Each selected item must include a valid Recycle Bin ID.'), 400
+        if item_id not in seen_ids:
+            item_ids.append(item_id)
+            seen_ids.add(item_id)
+
+    conn = sqlite3.connect(DB_NAME)
+    conn.row_factory = sqlite3.Row
+    try:
+        deleted_ids = recycle_delete_items(conn, item_ids)
+        if deleted_ids is None:
+            conn.rollback()
+            return jsonify(error='One or more selected Recycle Bin items were not found. Refresh and try again.'), 404
+        remaining = conn.execute("SELECT COUNT(*) FROM recycle_bin").fetchone()[0]
+        conn.commit()
+        response = jsonify(
+            success=True, deleted_ids=deleted_ids, deleted_count=len(deleted_ids), count=remaining
+        )
+        response.headers['Cache-Control'] = 'no-store'
+        return response
+    except sqlite3.Error:
+        conn.rollback()
+        app.logger.exception("Could not permanently delete selected Recycle Bin items")
+        return jsonify(error='Could not permanently delete the selected items. Please try again.'), 500
     finally:
         conn.close()
 
@@ -2929,12 +3000,9 @@ def dashboard():
     conn = sqlite3.connect(DB_NAME)
     conn.row_factory = sqlite3.Row
     
-    show_no_data_popup = False
     if tab == 'employees':
         if from_date and to_date:
             employees = conn.execute("SELECT * FROM employees WHERE created_date BETWEEN ? AND ? ORDER BY id DESC", (from_date, to_date)).fetchall()
-            if len(employees) == 0:
-                show_no_data_popup = True
         else:
             employees = conn.execute("SELECT * FROM employees ORDER BY id DESC").fetchall()
     else:
@@ -2943,8 +3011,6 @@ def dashboard():
     if tab == 'requisitions':
         if from_date and to_date:
             requisitions = conn.execute("SELECT * FROM requisitions WHERE created_date BETWEEN ? AND ?", (from_date, to_date)).fetchall()
-            if len(requisitions) == 0:
-                show_no_data_popup = True
         else:
             requisitions = conn.execute("SELECT * FROM requisitions").fetchall()
     else:
@@ -3086,6 +3152,11 @@ def dashboard():
           .dashboard-live-page .dashboard-category-slice:hover { stroke-width:28; }
           .dashboard-live-page .dashboard-chart-bar { transform-box:fill-box;transform-origin:center bottom;animation:dashboard-bar-rise 550ms cubic-bezier(.2,.7,.25,1) both; }
           .dashboard-live-page .dashboard-chart-target { animation:dashboard-target-dash 5s linear infinite; }
+          .dashboard-budget-tooltip { position:fixed;z-index:9999;pointer-events:none;min-width:min(190px,calc(100vw - 16px));max-width:min(280px,calc(100vw - 16px));max-height:calc(100vh - 16px);overflow:auto;padding:10px 12px;border:1px solid color-mix(in srgb,#10b981 38%,#f59e0b 24%,transparent);border-radius:9px;background:rgba(13,21,18,.96);color:#e8f1ec;box-shadow:0 8px 24px rgba(0,0,0,.32);font-size:12px;line-height:1.45; }
+          .dashboard-budget-tooltip[hidden] { display:none; }
+          .dashboard-budget-tooltip-name { margin-bottom:6px;color:#f4f7f5;font-weight:700;overflow-wrap:anywhere; }
+          .dashboard-budget-tooltip-row { display:flex;justify-content:space-between;gap:14px;color:#b8c8bf; }
+          .dashboard-budget-tooltip-row strong { color:#e8f1ec;font-variant-numeric:tabular-nums;white-space:nowrap; }
           .dashboard-live-page .dashboard-category-body { display:flex;align-items:center;gap:12px; }
           .dashboard-live-page #chart-category { flex:1 1 60%;min-width:0; }
           .dashboard-live-page .dashboard-category-legend { flex:1 1 40%;display:flex;flex-direction:column;gap:5px;max-height:100%;overflow:auto; }
@@ -3128,6 +3199,13 @@ def dashboard():
           var requestPending = false;
           var reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
           var numberFormat = new Intl.NumberFormat();
+          var budgetTooltipPinned = false;
+          var budgetTooltip = document.createElement('div');
+          budgetTooltip.className = 'dashboard-budget-tooltip';
+          budgetTooltip.setAttribute('role', 'tooltip');
+          budgetTooltip.setAttribute('aria-hidden', 'true');
+          budgetTooltip.hidden = true;
+          document.body.appendChild(budgetTooltip);
 
           function themeColor(name, fallback) {
             return getComputedStyle(root).getPropertyValue(name).trim() || fallback;
@@ -3214,6 +3292,61 @@ def dashboard():
             return values.reduce(function(maximum, value) {
               return Math.max(maximum, Number(value) || 0);
             }, 1);
+          }
+          function hideBudgetTooltip() {
+            budgetTooltip.hidden = true;
+            budgetTooltip.setAttribute('aria-hidden', 'true');
+          }
+          function showBudgetTooltip(event, details) {
+            var touch = event.changedTouches && event.changedTouches[0] ||
+              event.touches && event.touches[0];
+            var clientX = touch ? touch.clientX : event.clientX;
+            var clientY = touch ? touch.clientY : event.clientY;
+            var heading = document.createElement('div');
+            heading.className = 'dashboard-budget-tooltip-name';
+            heading.textContent = details.name;
+            var values = [
+              ['Allocated balance', details.budget],
+              ['Amount used', details.expense],
+              ['Average target', details.target]
+            ];
+            budgetTooltip.replaceChildren(heading);
+            values.forEach(function(item) {
+              var row = document.createElement('div');
+              row.className = 'dashboard-budget-tooltip-row';
+              var label = document.createElement('span');
+              label.textContent = item[0];
+              var value = document.createElement('strong');
+              value.textContent = numberFormat.format(item[1]);
+              row.append(label, value);
+              budgetTooltip.appendChild(row);
+            });
+            budgetTooltip.hidden = false;
+            budgetTooltip.setAttribute('aria-hidden', 'false');
+            var bounds = budgetTooltip.getBoundingClientRect();
+            budgetTooltip.style.left = Math.max(8, Math.min(clientX + 14, window.innerWidth - bounds.width - 8)) + 'px';
+            budgetTooltip.style.top = Math.max(8, Math.min(clientY + 14, window.innerHeight - bounds.height - 8)) + 'px';
+          }
+          function bindBudgetTooltip(node, details) {
+            node.addEventListener('mouseenter', function(event) { showBudgetTooltip(event, details); });
+            node.addEventListener('mousemove', function(event) {
+              budgetTooltipPinned = false;
+              showBudgetTooltip(event, details);
+            });
+            node.addEventListener('mouseleave', function() {
+              if (!budgetTooltipPinned) hideBudgetTooltip();
+            });
+            node.addEventListener('touchstart', function(event) {
+              budgetTooltipPinned = true;
+              showBudgetTooltip(event, details);
+            }, { passive: true });
+            node.addEventListener('focus', function() {
+              var bounds = node.getBoundingClientRect();
+              showBudgetTooltip({ clientX: bounds.left + bounds.width / 2, clientY: bounds.top + bounds.height / 2 }, details);
+            });
+            node.addEventListener('blur', function() {
+              if (!budgetTooltipPinned) hideBudgetTooltip();
+            });
           }
           function smoothPath(points) {
             if (!points.length) return '';
@@ -3347,6 +3480,8 @@ def dashboard():
             container.append(svg, legend);
           }
           function renderBudget(comparison, p) {
+            budgetTooltipPinned = false;
+            hideBudgetTooltip();
             var labels = comparison.labels || [];
             var budgets = comparison.budget || [];
             var expenses = comparison.expense || [];
@@ -3369,23 +3504,34 @@ def dashboard():
               var expenseY = bottom - expense / maxValue * (bottom - top);
               var budgetBar = svgNode('rect', { x: center - barWidth - 2, y: budgetY, width: barWidth, height: Math.max(0, baseY - budgetY), rx: 4, fill: p.accent, opacity: 0.82, tabindex: 0, class: 'dashboard-chart-bar' });
               budgetBar.style.animationDelay = (index * 45) + 'ms';
+              var tooltipDetails = { name: label, budget: budget, expense: expense, target: Number(targets[index] || 0) };
+              budgetBar.setAttribute('aria-label', label + ' — allocated balance: ' + numberFormat.format(budget));
               addSvgTitle(budgetBar, label + ' — allocated balance: ' + numberFormat.format(budget));
+              bindBudgetTooltip(budgetBar, tooltipDetails);
               var expenseBar = svgNode('rect', { x: center + 2, y: expenseY, width: barWidth, height: Math.max(0, baseY - expenseY), rx: 4, fill: p.secondary, opacity: 0.82, tabindex: 0, class: 'dashboard-chart-bar' });
               expenseBar.style.animationDelay = (index * 45 + 40) + 'ms';
+              expenseBar.setAttribute('aria-label', label + ' — amount used: ' + numberFormat.format(expense));
               addSvgTitle(expenseBar, label + ' — amount used: ' + numberFormat.format(expense));
+              bindBudgetTooltip(expenseBar, tooltipDetails);
               svg.append(budgetBar, expenseBar);
               var targetY = bottom - Number(targets[index] || 0) / maxValue * (bottom - top);
-              targetPoints.push({ x: center, y: targetY });
-              var shortLabel = label.length > 13 ? label.slice(0, 12) + '…' : label;
-              var labelNode = svgNode('text', { x: center, y: 199, fill: p.muted, 'font-size': 9, 'text-anchor': 'middle' }, shortLabel);
-              addSvgTitle(labelNode, label);
-              svg.appendChild(labelNode);
+              targetPoints.push({ x: center, y: targetY, details: tooltipDetails });
             });
             if (targetPoints.length) {
               var targetPath = targetPoints.map(function(point, index) { return (index ? 'L ' : 'M ') + point.x + ' ' + point.y; }).join(' ');
               var targetLine = svgNode('path', { d: targetPath, fill: 'none', stroke: p.warning, 'stroke-width': 2, 'stroke-dasharray': '6 5', class: 'dashboard-chart-target' });
               addSvgTitle(targetLine, 'Average allocation target: ' + numberFormat.format(targets[0] || 0));
               svg.appendChild(targetLine);
+              targetPoints.forEach(function(point) {
+                var targetHit = svgNode('circle', {
+                  cx: point.x, cy: point.y, r: 10, fill: 'transparent', 'pointer-events': 'all',
+                  tabindex: 0, class: 'dashboard-budget-hit',
+                  'aria-label': point.details.name + ' — average target: ' + numberFormat.format(point.details.target)
+                });
+                addSvgTitle(targetHit, point.details.name + ' — average target: ' + numberFormat.format(point.details.target));
+                bindBudgetTooltip(targetHit, point.details);
+                svg.appendChild(targetHit);
+              });
             }
             var keyY = 14;
             [[p.accent, 'Allocated balance'], [p.secondary, 'Amount used'], [p.warning, 'Average target']].forEach(function(item, index) {
@@ -3445,6 +3591,12 @@ def dashboard():
           var refreshButton = document.querySelector('.btn-refresh');
           if (refreshButton) refreshButton.addEventListener('click', fetchStats);
           document.addEventListener('visibilitychange', function() { if (!document.hidden) fetchStats(); });
+          document.addEventListener('touchstart', function(event) {
+            if (!event.target.closest || !event.target.closest('.dashboard-budget-hit, .dashboard-chart-bar')) {
+              budgetTooltipPinned = false;
+              hideBudgetTooltip();
+            }
+          }, { passive: true });
           window.setInterval(fetchStats, 12000);
           new MutationObserver(function() { if (currentData) renderCharts(currentData); })
             .observe(root, { attributes: true, attributeFilter: ['data-theme'] });
@@ -3498,7 +3650,7 @@ def dashboard():
                   </td>
                 </tr>'''
             )
-        member_table_body = ''.join(member_rows) or '<tr><td colspan="7" style="text-align:center;color:#94a3b8;">No employees found.</td></tr>'
+        member_table_body = ''.join(member_rows) or '<tr class="member-empty-row"><td colspan="7"><div class="full-width-empty-state">No employees found.</div></td></tr>'
         if perm('members', 'add'):
             show_add_member = request.args.get('show_add_member') == '1'
             add_member_modal_html = f'''
@@ -3796,6 +3948,22 @@ def dashboard():
                     background: var(--t-surface);
                     box-shadow: none;
                   }
+                  .full-width-empty-state {
+                    box-sizing: border-box;
+                    width: 100%;
+                    border: 1px solid rgba(34, 197, 94, 0.25);
+                    border-radius: 10px;
+                    padding: 18px 20px;
+                    text-align: center;
+                    color: #e5e7eb;
+                    margin-top: 10px;
+                  }
+                  html .d3-page.d3-p-employees .members-table tbody tr.member-empty-row td {
+                    padding: 0 !important;
+                    border: 0 !important;
+                    background: transparent !important;
+                    box-shadow: none !important;
+                  }
                   html .d3-page.d3-p-employees .members-table thead tr {
                     background: var(--t-surface2) !important;
                   }
@@ -4083,21 +4251,8 @@ def dashboard():
                 '''
                 serial += 1
 
-        # Popup for "no data" in requisitions filter (was missing in the original)
-        req_popup_js = ""
-        if show_no_data_popup:
-            req_popup_js = f"""
-            <script>
-                document.addEventListener('DOMContentLoaded', function() {{
-                    Swal.fire({{
-                        icon: 'warning',
-                        title: 'No Data Found',
-                        text: 'No requisition record found between {esc(from_date)} and {esc(to_date)}!',
-                        confirmButtonColor: '#2563EB'
-                    }});
-                }});
-            </script>
-            """
+        if not req_rows:
+            req_rows = '<tr class="req-empty-row"><td colspan="7"><div class="full-width-empty-state">No requisitions found.</div></td></tr>'
 
         show_add_req = request.args.get('show_add_req') == '1'
         add_req_modal_html = f'''
@@ -4230,6 +4385,19 @@ def dashboard():
             .requisition-table th, .requisition-table td { box-sizing: border-box; min-width: 0; padding: 12px 10px; }
             .requisition-table thead tr { margin-bottom: 8px; }
             .requisition-table tbody tr + tr { margin-top: 8px; }
+            .requisition-table tbody tr.req-empty-row td { grid-column: 1 / -1; display: block; width: 100%; padding: 0; }
+            html[data-theme] .d3-page .requisition-table tbody tr.req-empty-row { border: 0 !important; border-radius: 0 !important; background: transparent !important; }
+            html[data-theme] .d3-page .requisition-table tbody tr.req-empty-row td { padding: 0 !important; border: 0 !important; background: transparent !important; box-shadow: none !important; }
+            .full-width-empty-state {
+                box-sizing: border-box;
+                width: 100%;
+                border: 1px solid rgba(34, 197, 94, 0.25);
+                border-radius: 10px;
+                padding: 18px 20px;
+                text-align: center;
+                color: #e5e7eb;
+                margin-top: 10px;
+            }
             html[data-theme] .d3-page .requisition-table thead tr,
             html[data-theme] .d3-page .requisition-table tbody tr {
                 width: 100%;
@@ -4275,7 +4443,7 @@ def dashboard():
                 </div>
             </form>
         </div>
-        ''' + add_req_modal_html + edit_req_modal_html + req_popup_js
+        ''' + add_req_modal_html + edit_req_modal_html
         
     elif tab == 'users':
         if not perm('users', 'view'):
@@ -4444,8 +4612,8 @@ def dashboard():
                 rb_details.append(detail)
                 detail_index = len(rb_details) - 1
                 rb_html += (
-                    '<tr data-type="' + esc(r_['item_type']) + '" data-item-id="' + str(r_['id']) + '">'
-                    '<td>' + str(r_['id']) + '</td>'
+                    '<tr data-type="' + esc(r_['item_type']) + '" data-item-id="' + str(r_['id']) + '" data-original-id="' + (str(r_['item_ref']) if r_['item_ref'] is not None else '') + '">'
+                    '<td><input type="checkbox" class="rb-row-select" value="' + str(r_['id']) + '" aria-label="Select ' + esc(r_['item_title']) + '"> #' + str(r_['id']) + '</td>'
                     '<td><span class="rb-type rb-' + esc(r_['item_type']) + '">' + type_icon.get(r_['item_type'], '🗂️') + ' ' + esc(r_['item_type']) + '</span></td>'
                     '<td><b>' + esc(r_['item_title']) + '</b></td>'
                     '<td>#' + esc(r_['item_ref']) + '</td>'
@@ -4470,6 +4638,14 @@ def dashboard():
             html[data-theme] .rb-page .rb-table tbody td{background:transparent!important;color:var(--t-text)!important}
             html[data-theme] .rb-page .rb-sub{font-size:11px;color:var(--t-muted)!important;margin-top:2px}
             html[data-theme] .rb-page .rb-count{margin-left:auto;align-self:center;font-size:12px;color:var(--t-text2)}
+            html[data-theme] .rb-page .rb-bulk-actions{display:flex;align-items:center;gap:8px}
+            html[data-theme] .rb-page .rb-bulk-actions[hidden]{display:none}
+            html[data-theme] .rb-page .rb-bulk-delete,html[data-theme] .rb-page .rb-clear-selection{display:inline-flex;align-items:center;justify-content:center;padding:7px 11px;border-radius:7px;font-size:12px;font-weight:650;cursor:pointer}
+            html[data-theme] .rb-page .rb-bulk-delete{background:rgba(239,68,68,.15)!important;border:1px solid rgba(239,68,68,.45)!important;color:#f87171!important}
+            html[data-theme] .rb-page .rb-bulk-delete:hover:not(:disabled){background:rgba(239,68,68,.28)!important;border-color:rgba(239,68,68,.7)!important}
+            html[data-theme] .rb-page .rb-bulk-delete:disabled{opacity:.55;cursor:not-allowed}
+            html[data-theme] .rb-page .rb-clear-selection{background:transparent!important;border:1px solid var(--t-border)!important;color:var(--t-text2)!important}
+            html[data-theme] .rb-page .rb-clear-selection:hover{border-color:var(--t-accent)!important;color:var(--t-text)!important}
             html[data-theme] .rb-page .rb-type{display:inline-block;padding:3px 9px;border-radius:20px;font-size:11px;font-weight:700;background:color-mix(in srgb,var(--t-accent) 15%,transparent);color:var(--t-accent);border:1px solid color-mix(in srgb,var(--t-accent) 26%,transparent)}
             html[data-theme] .rb-page .rb-Member{background:rgba(16,185,129,.15);color:#6ee7b7;border-color:rgba(16,185,129,.3)}
             html[data-theme] .rb-page .rb-Requisition{background:rgba(245,158,11,.15);color:#fcd34d;border-color:rgba(245,158,11,.3)}
@@ -4509,10 +4685,14 @@ def dashboard():
               <div class="rb-tools">
                 <input type="search" id="rbSearch" placeholder="Search name, ID, deleted by..." style="min-width:240px">
                 <select id="rbType"><option value="">All types</option><option>User</option><option>Member</option><option>Requisition</option></select>
+                <div class="rb-bulk-actions" id="rbBulkActions" hidden>
+                  <button type="button" class="rb-bulk-delete" id="rbBulkDelete" disabled>Delete Selected (<span id="rbSelectedCount">0</span>)</button>
+                  <button type="button" class="rb-clear-selection" id="rbClearSelection">Clear Selection</button>
+                </div>
                 <b class="rb-count" id="rbCount">__RB_COUNT__ item(s)</b>
               </div>
               <div class="rb-table-wrap" style="overflow-x:auto"><table class="rb-table">
-                <thead><tr><th>#</th><th>Type</th><th>Deleted item</th><th>Original ID</th><th>Deleted by</th><th>Deleted at</th><th></th></tr></thead>
+                <thead><tr><th><label><input type="checkbox" id="rbSelectAll" aria-label="Select all Recycle Bin items"> #</label></th><th>Type</th><th>Deleted item</th><th>Original ID</th><th>Deleted by</th><th>Deleted at</th><th></th></tr></thead>
                 <tbody id="rbBody">__RB_ROWS__</tbody>
               </table></div>
             </div>
@@ -4565,18 +4745,40 @@ def dashboard():
               document.getElementById('rbBack').classList.add('show');
             }
             function rbClose(){document.getElementById('rbBack').classList.remove('show');}
+            function rbSelectedItems(){
+              return Array.prototype.map.call(document.querySelectorAll('#rbBody .rb-row-select:checked'),function(input){
+                var row=input.closest('tr'),originalId=row.getAttribute('data-original-id');
+                return {id:Number(input.value),type:row.getAttribute('data-type'),original_id:originalId?Number(originalId):null};
+              });
+            }
             function rbPromptDelete(button){
               var id=button.getAttribute('data-item-id'),title=button.getAttribute('data-item-title')||'Recycle Bin item';
               if(!id)return;
-              window.rbPendingDeleteId=id;
+              var row=document.querySelector('#rbBody tr[data-item-id="'+id+'"]');
+              var originalId=row&&row.getAttribute('data-original-id');
+              window.rbPendingDeleteItems=[{
+                id:Number(id),type:row&&row.getAttribute('data-type'),
+                original_id:originalId?Number(originalId):null
+              }];
               document.getElementById('rbDeletePrompt').textContent='Permanently delete "'+title+'" (Recycle Bin entry #'+id+')? This action cannot be undone.';
               document.getElementById('rbDeleteError').textContent='';
               document.getElementById('rbDeleteBack').classList.add('show');
               document.getElementById('rbDeleteConfirm').disabled=false;
             }
-            function rbCloseDelete(){document.getElementById('rbDeleteBack').classList.remove('show');window.rbPendingDeleteId=null;}
+            function rbPromptBulkDelete(){
+              var items=rbSelectedItems();
+              if(!items.length)return;
+              window.rbPendingDeleteItems=items;
+              document.getElementById('rbDeletePrompt').textContent='Permanently delete '+items.length+' selected item(s)? This action cannot be undone.';
+              document.getElementById('rbDeleteError').textContent='';
+              document.getElementById('rbDeleteBack').classList.add('show');
+              document.getElementById('rbDeleteConfirm').disabled=false;
+            }
+            function rbCloseDelete(){document.getElementById('rbDeleteBack').classList.remove('show');window.rbPendingDeleteItems=[];}
             document.addEventListener('keydown',function(e){if(e.key==='Escape'){rbClose();rbCloseDelete();}});
             rbPage.addEventListener('click',function(e){
+              if(e.target.closest('#rbBulkDelete')){rbPromptBulkDelete();return;}
+              if(e.target.closest('#rbClearSelection')){rbClearSelection();return;}
               var action=e.target.closest('[data-rb-action]');
               if(action&&rbPage.contains(action)){
                 var name=action.getAttribute('data-rb-action');
@@ -4591,7 +4793,34 @@ def dashboard():
               if(e.target.id==='rbDeleteBack')rbCloseDelete();
             });
             rbPage.addEventListener('input',function(e){if(e.target.id==='rbSearch')rbFilter();});
-            rbPage.addEventListener('change',function(e){if(e.target.id==='rbType')rbFilter();});
+            rbPage.addEventListener('change',function(e){
+              if(e.target.id==='rbType')rbFilter();
+              else if(e.target.id==='rbSelectAll'){
+                document.querySelectorAll('#rbBody tr[data-item-id]').forEach(function(row){
+                  if(row.style.display!=='none')row.querySelector('.rb-row-select').checked=e.target.checked;
+                });
+                rbSyncSelection();
+              }else if(e.target.classList.contains('rb-row-select'))rbSyncSelection();
+            });
+            function rbSyncSelection(){
+              var boxes=document.querySelectorAll('#rbBody .rb-row-select');
+              var visible=Array.prototype.filter.call(boxes,function(box){return box.closest('tr').style.display!=='none';});
+              var selected=Array.prototype.filter.call(boxes,function(box){return box.checked;}).length;
+              var selectAll=document.getElementById('rbSelectAll');
+              var actions=document.getElementById('rbBulkActions');
+              var bulkButton=document.getElementById('rbBulkDelete');
+              selectAll.disabled=!visible.length;
+              selectAll.checked=visible.length>0&&visible.every(function(box){return box.checked;});
+              selectAll.indeterminate=visible.some(function(box){return box.checked;})&&!selectAll.checked;
+              actions.hidden=selected===0;
+              bulkButton.disabled=selected===0;
+              document.getElementById('rbSelectedCount').textContent=String(selected);
+            }
+            function rbClearSelection(){
+              document.querySelectorAll('#rbBody .rb-row-select').forEach(function(box){box.checked=false;});
+              rbSyncSelection();
+            }
+            rbSyncSelection();
             function rbSyncCount(count){
               document.getElementById('rbCount').textContent=count+' item(s)';
               var link=document.getElementById('recycleBtn');
@@ -4616,17 +4845,21 @@ def dashboard():
               }
             }
             function rbDeleteNow(){
-              var id=window.rbPendingDeleteId,confirmBtn=document.getElementById('rbDeleteConfirm'),error=document.getElementById('rbDeleteError');
-              if(!id)return;
+              var items=window.rbPendingDeleteItems||[],confirmBtn=document.getElementById('rbDeleteConfirm'),error=document.getElementById('rbDeleteError');
+              if(!items.length)return;
               confirmBtn.disabled=true;error.textContent='';
-              fetch('/recycle-bin/permanent-delete/'+encodeURIComponent(id),{
-                method:'POST',credentials:'same-origin',headers:{'X-CSRF-Token':document.querySelector('.rb-page').getAttribute('data-csrf')}
+              fetch('/recycle-bin/bulk-delete',{
+                method:'POST',cache:'no-store',credentials:'same-origin',
+                headers:{'Content-Type':'application/json','X-CSRF-Token':document.querySelector('.rb-page').getAttribute('data-csrf')},
+                body:JSON.stringify({items:items})
               }).then(function(response){
                 return response.json().catch(function(){return {};}).then(function(data){return {ok:response.ok,data:data};});
               }).then(function(result){
                 if(!result.ok||!result.data.success)throw new Error(result.data.error||'The item could not be deleted.');
-                var row=document.querySelector('#rbBody tr[data-item-id="'+id+'"]');if(row)row.remove();
-                rbSyncCount(result.data.count);rbSetEmptyState();rbCloseDelete();rbClose();
+                (result.data.deleted_ids||items.map(function(item){return item.id;})).forEach(function(id){
+                  var row=document.querySelector('#rbBody tr[data-item-id="'+id+'"]');if(row)row.remove();
+                });
+                rbSyncCount(result.data.count);rbClearSelection();rbSetEmptyState();rbCloseDelete();rbClose();
               }).catch(function(err){
                 error.textContent=err.message||'Delete failed. Please try again.';
                 confirmBtn.disabled=false;
@@ -4638,6 +4871,7 @@ def dashboard():
                 var okT=!t||tr.getAttribute('data-type')===t, okQ=!q||tr.textContent.toLowerCase().indexOf(q)>-1;
                 tr.style.display=(okT&&okQ)?'':'none';
               });
+              rbSyncSelection();
             }
             </script>"""
             content_area = (content_area
@@ -5159,7 +5393,15 @@ def dashboard():
         </div>
     </div>
     ''' + popup_action_js
-    return render_template_string(BASE_TEMPLATE, title="Dashboard - OpsNexus", content=body_content, theme_key=theme_key, theme_head=build_theme_head(theme_key))
+    response = app.make_response(render_template_string(
+        BASE_TEMPLATE, title="Dashboard - OpsNexus", content=body_content,
+        theme_key=theme_key, theme_head=build_theme_head(theme_key)
+    ))
+    if tab == 'recycle':
+        response.headers['Cache-Control'] = 'no-store, no-cache, must-revalidate, max-age=0'
+        response.headers['Pragma'] = 'no-cache'
+        response.headers['Expires'] = '0'
+    return response
 
 @app.route('/report')
 def report_home():
