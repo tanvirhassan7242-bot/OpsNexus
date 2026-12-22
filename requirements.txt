@@ -4,3 +4,5 @@ requests
 python-dotenv
 python-pptx
 openpyxl
+reportlab
+Pillow
