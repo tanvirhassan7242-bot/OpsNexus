@@ -1,0 +1,275 @@
+<section id="ai-slide-maker" class="ai-slide-page"
+         data-themes='{{ slide_themes | tojson }}'
+         data-types='{{ slide_types | tojson }}'>
+  <style>
+    .ai-slide-page {
+      --ai-bg: #0b1512;
+      --ai-panel: #111f1a;
+      --ai-panel-2: #172820;
+      --ai-border: rgba(52, 211, 153, .2);
+      --ai-green: #34d399;
+      --ai-gold: #fbbf24;
+      --ai-text: #f3f7f4;
+      --ai-muted: #9eafa5;
+      color: var(--ai-text);
+      padding: 18px;
+      border-radius: 20px;
+      background: radial-gradient(ellipse at 86% 0%, rgba(16, 185, 129, .1), transparent 34%), var(--ai-bg);
+      font-family: Inter, "Segoe UI", sans-serif;
+    }
+    .ai-slide-page * { box-sizing: border-box; }
+    .ai-slide-page button, .ai-slide-page input, .ai-slide-page select, .ai-slide-page textarea { font: inherit; }
+    .ai-slide-page button { cursor: pointer; }
+    .ai-slide-page .ai-hero { display:flex; align-items:center; justify-content:space-between; gap:24px; padding:16px 8px 26px; }
+    .ai-slide-page .ai-hero-copy { max-width:790px; }
+    .ai-slide-page h1 { margin:0; color:#f8fafc; font-size:clamp(28px,4vw,42px); letter-spacing:-.04em; }
+    .ai-slide-page .ai-subtitle { margin:9px 0 16px; max-width:720px; color:#bdcbc2; font-size:15px; line-height:1.55; }
+    .ai-slide-page .ai-badges { display:flex; flex-wrap:wrap; gap:8px; }
+    .ai-slide-page .ai-badge { border:1px solid rgba(52,211,153,.22); background:#10231b; color:#d5eee0; border-radius:999px; padding:7px 11px; font-size:12px; }
+    .ai-slide-page .ai-hero-actions { display:flex; align-items:flex-start; gap:12px; }
+    .ai-slide-page .ai-quiet-button { display:inline-flex; align-items:center; gap:8px; border:1px solid var(--ai-border); border-radius:11px; padding:10px 13px; background:#10211b; color:#e7f2eb; }
+    .ai-slide-page .ai-user-button { max-width:180px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; text-decoration:none; }
+    .ai-slide-page .ai-quiet-button:hover { border-color:var(--ai-green); color:#fff; }
+    .ai-slide-page .ai-stack { position:relative; width:150px; height:112px; flex:none; margin:0 12px 0 0; transform:rotate(-8deg); }
+    .ai-slide-page .ai-stack span { position:absolute; width:118px; height:76px; border:1px solid rgba(255,255,255,.16); border-radius:12px; background:linear-gradient(135deg,#102b27,#133b35); box-shadow:0 14px 28px #0007; }
+    .ai-slide-page .ai-stack span:before { content:""; position:absolute; left:12px; right:40px; top:14px; height:7px; border-radius:9px; background:var(--ai-green); }
+    .ai-slide-page .ai-stack span:after { content:""; position:absolute; left:12px; right:22px; bottom:14px; height:24px; border-radius:7px; background:linear-gradient(90deg,rgba(251,191,36,.75) 0 28%,rgba(52,211,153,.55) 28% 66%,rgba(255,255,255,.12) 66%); }
+    .ai-slide-page .ai-stack span:nth-child(1) { left:0; top:24px; transform:rotate(-8deg); }
+    .ai-slide-page .ai-stack span:nth-child(2) { left:14px; top:12px; transform:rotate(3deg); background:linear-gradient(135deg,#1d3043,#17493a); }
+    .ai-slide-page .ai-stack span:nth-child(3) { left:27px; top:0; transform:rotate(11deg); background:linear-gradient(135deg,#1c3e36,#14271f); }
+    .ai-slide-page .ai-panel { border:1px solid var(--ai-border); border-radius:18px; padding:22px; background:linear-gradient(145deg,rgba(17,31,26,.98),rgba(12,24,19,.98)); box-shadow:0 18px 50px rgba(0,0,0,.2); }
+    .ai-slide-page .ai-step { display:flex; align-items:center; gap:10px; margin:4px 0 14px; color:#eaf3ed; font-size:15px; font-weight:700; }
+    .ai-slide-page .ai-step:not(:first-child) { margin-top:25px; }
+    .ai-slide-page .ai-step b { display:grid; place-items:center; width:26px; height:26px; border-radius:50%; color:#05291e; background:linear-gradient(135deg,#6ee7b7,#34d399); font-size:13px; }
+    .ai-slide-page .ai-cards { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); gap:10px; }
+    .ai-slide-page .ai-option { min-height:84px; border:1px solid rgba(148,163,184,.18); border-radius:13px; color:#dce7df; background:#101d18; transition:border-color .16s,background .16s,transform .16s; }
+    .ai-slide-page .ai-option:hover { transform:translateY(-2px); border-color:rgba(52,211,153,.65); }
+    .ai-slide-page .ai-option.is-active { border-color:#34d399; background:linear-gradient(145deg,rgba(16,185,129,.2),rgba(16,31,24,.98)); box-shadow:0 0 0 1px rgba(52,211,153,.18),0 8px 22px rgba(16,185,129,.08); color:#f5fff8; }
+    .ai-slide-page .ai-type-option { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:7px; padding:10px 6px; font-size:12px; }
+    .ai-slide-page .ai-type-icon { color:#b9f4d2; font-size:23px; line-height:1; }
+    .ai-slide-page .ai-theme-cards { grid-template-columns:repeat(5,minmax(0,1fr)); }
+    .ai-slide-page .ai-theme-option { display:flex; align-items:center; gap:10px; min-height:62px; padding:9px 11px; text-align:left; font-size:13px; }
+    .ai-slide-page .ai-theme-swatch { display:flex; align-items:flex-end; gap:3px; width:50px; height:36px; flex:none; padding:5px; border-radius:7px; border:1px solid rgba(255,255,255,.15); background:linear-gradient(135deg,var(--sw1),var(--sw2)); }
+    .ai-slide-page .ai-theme-swatch i { display:block; height:11px; flex:1; border-radius:3px 3px 1px 1px; background:var(--sw3); }
+    .ai-slide-page .ai-theme-swatch i:nth-child(2) { height:17px; opacity:.72; }
+    .ai-slide-page .ai-theme-swatch i:nth-child(3) { height:8px; opacity:.45; }
+    .ai-slide-page .ai-options { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:16px; }
+    .ai-slide-page .ai-field { min-width:0; display:flex; flex-direction:column; gap:7px; color:#d4e0d8; font-size:12px; font-weight:600; }
+    .ai-slide-page .ai-field select, .ai-slide-page .ai-field input[type="text"] { min-height:42px; width:100%; border:1px solid rgba(148,163,184,.22); border-radius:10px; padding:9px 11px; outline:none; background:#0b1712; color:#eef6f0; }
+    .ai-slide-page .ai-field select:focus, .ai-slide-page .ai-field input:focus, .ai-slide-page .ai-field textarea:focus { border-color:var(--ai-green); box-shadow:0 0 0 3px rgba(52,211,153,.1); }
+    .ai-slide-page .ai-segment { display:flex; min-height:42px; border:1px solid rgba(148,163,184,.22); border-radius:11px; padding:4px; background:#0b1712; }
+    .ai-slide-page .ai-segment button { flex:1; border:0; border-radius:8px; background:transparent; color:#acbbb1; font-size:12px; }
+    .ai-slide-page .ai-segment button.is-active { background:#164a36; color:#eafff2; box-shadow:inset 0 0 0 1px rgba(52,211,153,.22); }
+    .ai-slide-page .ai-range { display:flex; flex-direction:column; gap:8px; }
+    .ai-slide-page .ai-range label { color:#d4e0d8; font-size:12px; font-weight:600; }
+    .ai-slide-page .ai-range strong { color:#86efac; }
+    .ai-slide-page input[type="range"] { width:100%; accent-color:#34d399; }
+    .ai-slide-page .ai-switch-row { min-height:42px; display:flex; align-items:center; justify-content:space-between; gap:12px; color:#d4e0d8; font-size:12px; }
+    .ai-slide-page .ai-switch { position:relative; width:44px; height:25px; flex:none; }
+    .ai-slide-page .ai-switch input { position:absolute; opacity:0; width:1px; height:1px; }
+    .ai-slide-page .ai-switch i { position:absolute; inset:0; border-radius:20px; background:#37443d; transition:.2s; }
+    .ai-slide-page .ai-switch i:before { content:""; position:absolute; left:3px; top:3px; width:19px; height:19px; border-radius:50%; background:#d1d5db; transition:.2s; }
+    .ai-slide-page .ai-switch input:checked+i { background:#13805a; }
+    .ai-slide-page .ai-switch input:checked+i:before { transform:translateX(19px); background:#eafff2; }
+    .ai-slide-page .ai-prompt-row { position:relative; }
+    .ai-slide-page .ai-prompt-row textarea { width:100%; min-height:116px; resize:vertical; border:1px solid rgba(148,163,184,.22); border-radius:13px; padding:14px 66px 14px 14px; outline:none; background:#0b1712; color:#f3f7f4; line-height:1.55; }
+    .ai-slide-page .ai-mic { position:absolute; right:12px; top:12px; display:grid; place-items:center; width:42px; height:42px; border:1px solid rgba(255,255,255,.18); border-radius:50%; color:#07351f; background:linear-gradient(135deg,#86efac,#22c55e); box-shadow:0 7px 18px rgba(34,197,94,.22); }
+    .ai-slide-page .ai-mic.is-listening { color:white; background:#dc2626; animation:ai-pulse 1.2s ease-out infinite; }
+    @keyframes ai-pulse { 50% { box-shadow:0 0 0 9px rgba(239,68,68,.14); } }
+    .ai-slide-page .ai-mic-note { min-height:18px; margin-top:6px; color:#99e6ba; font-size:12px; }
+    .ai-slide-page .ai-prompts { display:flex; flex-wrap:wrap; gap:8px; margin:9px 0 18px; }
+    .ai-slide-page .ai-prompts button { border:1px solid rgba(52,211,153,.2); border-radius:999px; padding:7px 11px; color:#c8e8d5; background:#10231b; font-size:12px; }
+    .ai-slide-page .ai-prompts button:hover { border-color:#34d399; color:#fff; }
+    .ai-slide-page .ai-create-row { display:flex; flex-wrap:wrap; align-items:center; gap:14px; }
+    .ai-slide-page .ai-create { min-height:48px; border:0; border-radius:12px; padding:0 22px; color:#052719; font-weight:800; background:linear-gradient(115deg,#86efac,#34d399 48%,#facc15); box-shadow:0 9px 24px rgba(16,185,129,.18); }
+    .ai-slide-page .ai-create:hover { filter:brightness(1.05); transform:translateY(-1px); }
+    .ai-slide-page .ai-create:disabled { opacity:.58; cursor:wait; transform:none; }
+    .ai-slide-page .ai-caption { color:#aab8af; font-size:12px; }
+    .ai-slide-page .ai-status { min-height:20px; margin:12px 0 0; color:#9fe6b8; font-size:13px; }
+    .ai-slide-page .ai-status[data-error="true"] { color:#fda4af; }
+    .ai-slide-page .ai-preview { margin-top:22px; }
+    .ai-slide-page .ai-preview-toolbar { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px; margin-bottom:13px; }
+    .ai-slide-page .ai-preview-toolbar h2 { margin:0; color:#f2f7f3; font-size:20px; }
+    .ai-slide-page .ai-export-actions { display:flex; flex-wrap:wrap; gap:8px; }
+    .ai-slide-page .ai-export-actions button, .ai-slide-page .ai-nav-button { min-height:36px; border:1px solid var(--ai-border); border-radius:9px; padding:7px 11px; color:#dff4e7; background:#10231b; font-size:12px; }
+    .ai-slide-page .ai-export-actions button:hover, .ai-slide-page .ai-nav-button:hover { border-color:#34d399; }
+    .ai-slide-page .ai-thumbnails { display:flex; gap:9px; overflow-x:auto; padding:4px 2px 12px; scrollbar-color:#226744 #102018; }
+    .ai-slide-page .ai-thumb { width:145px; flex:0 0 145px; min-height:74px; overflow:hidden; border:1px solid rgba(148,163,184,.22); border-radius:9px; padding:8px; color:#c9d8ce; text-align:left; background:linear-gradient(135deg,var(--thumb1),var(--thumb2)); }
+    .ai-slide-page .ai-thumb.is-active { border-color:var(--ai-gold); box-shadow:0 0 0 1px rgba(251,191,36,.2); }
+    .ai-slide-page .ai-thumb small { display:block; color:rgba(255,255,255,.72); font-size:10px; }
+    .ai-slide-page .ai-thumb strong { display:-webkit-box; overflow:hidden; -webkit-box-orient:vertical; -webkit-line-clamp:2; margin-top:5px; font-size:11px; }
+    .ai-slide-page .ai-slide-list { display:grid; gap:17px; }
+    .ai-slide-page .ai-slide-wrap { scroll-margin-top:18px; }
+    .ai-slide-page .ai-slide-meta { display:flex; align-items:center; justify-content:space-between; padding:0 2px 7px; color:#a8b8ae; font-size:12px; }
+    .ai-slide-page .ai-slide-stage { position:relative; display:grid; grid-template-columns:1.15fr .85fr; align-items:center; gap:4%; overflow:hidden; width:100%; aspect-ratio:16/9; border:1px solid rgba(255,255,255,.15); border-radius:16px; padding:5.5%; background:linear-gradient(135deg,var(--slide1),var(--slide2)); box-shadow:0 15px 40px #0005; }
+    .ai-slide-page .ai-slide-stage.is-cover { grid-template-columns:1.1fr .9fr; }
+    .ai-slide-page .ai-slide-copy { min-width:0; z-index:1; }
+    .ai-slide-page .ai-slide-icon { display:grid; place-items:center; width:42px; height:42px; margin-bottom:13px; border-radius:50%; color:var(--slide1); background:var(--slide-accent); font-size:22px; }
+    .ai-slide-page .ai-slide-title { margin:0 0 12px; color:var(--slide-text); font-size:clamp(18px,3vw,34px); line-height:1.13; font-weight:800; letter-spacing:-.025em; }
+    .ai-slide-page .ai-slide-subtitle { margin:0 0 11px; color:var(--slide-text); font-size:clamp(10px,1.4vw,16px); line-height:1.45; opacity:.82; }
+    .ai-slide-page .ai-slide-bullets { display:grid; gap:clamp(4px,1vw,10px); margin:0; padding:0; list-style:none; }
+    .ai-slide-page .ai-slide-bullets li { position:relative; padding-left:19px; color:var(--slide-text); font-size:clamp(10px,1.35vw,16px); line-height:1.35; }
+    .ai-slide-page .ai-slide-bullets li:before { content:""; position:absolute; left:0; top:.45em; width:7px; height:7px; border-radius:50%; background:var(--slide-accent); }
+    .ai-slide-page .ai-slide-image { display:block; width:100%; height:100%; min-height:0; max-height:380px; object-fit:cover; border:1px solid rgba(255,255,255,.14); border-radius:13px; background:linear-gradient(140deg,var(--slide-card),var(--slide2)); box-shadow:0 10px 30px #0005; }
+    .ai-slide-page [contenteditable="true"] { border-radius:4px; outline:1px dashed transparent; }
+    .ai-slide-page [contenteditable="true"]:focus { outline-color:rgba(251,191,36,.75); background:rgba(0,0,0,.12); }
+    .ai-slide-page .ai-slide-bullets [contenteditable="true"] { padding:2px 3px; }
+    .ai-slide-page .ai-presenter[hidden], .ai-slide-page [hidden] { display:none !important; }
+    .ai-slide-page .ai-presenter { position:fixed; z-index:9998; inset:0; display:grid; grid-template-rows:1fr auto; padding:20px; background:#050b08; }
+    .ai-slide-page .ai-presenter-stage { width:min(100%,1280px); aspect-ratio:16/9; align-self:center; justify-self:center; }
+    .ai-slide-page .ai-presenter-stage .ai-slide-stage { width:100%; height:100%; }
+    .ai-slide-page .ai-presenter-controls { display:flex; justify-content:center; align-items:center; gap:12px; color:#dcebe1; }
+    .ai-slide-page .ai-dialog { width:min(560px,calc(100vw - 28px)); max-height:85vh; overflow:auto; border:1px solid var(--ai-border); border-radius:16px; padding:18px; color:var(--ai-text); background:#102019; box-shadow:0 24px 80px #0009; }
+    .ai-slide-page .ai-dialog::backdrop { background:rgba(0,0,0,.72); backdrop-filter:blur(4px); }
+    .ai-slide-page .ai-dialog h3 { margin:0 0 5px; }
+    .ai-slide-page .ai-history-row { display:flex; align-items:center; gap:10px; border-top:1px solid rgba(148,163,184,.15); padding:11px 0; }
+    .ai-slide-page .ai-history-row div { flex:1; min-width:0; }
+    .ai-slide-page .ai-history-row strong { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+    .ai-slide-page .ai-history-row small { color:#9eafa5; }
+    .ai-slide-page .ai-history-row button { border:1px solid var(--ai-border); border-radius:7px; padding:6px 9px; color:#e7f2eb; background:#172a21; }
+    .ai-slide-page .ai-history-row .ai-delete-history { color:#fecdd3; border-color:rgba(244,63,94,.35); }
+    @media (max-width: 1000px) {
+      .ai-slide-page .ai-cards { grid-template-columns:repeat(4,minmax(0,1fr)); }
+      .ai-slide-page .ai-theme-cards { grid-template-columns:repeat(3,minmax(0,1fr)); }
+      .ai-slide-page .ai-options { grid-template-columns:repeat(2,minmax(0,1fr)); }
+    }
+    @media (max-width: 650px) {
+      .ai-slide-page { padding:12px; border-radius:14px; }
+      .ai-slide-page .ai-hero { align-items:flex-start; padding:9px 2px 18px; }
+      .ai-slide-page .ai-stack { display:none; }
+      .ai-slide-page .ai-hero-actions { gap:6px; }
+      .ai-slide-page .ai-quiet-button { padding:8px; font-size:12px; }
+      .ai-slide-page .ai-panel { padding:14px; border-radius:15px; }
+      .ai-slide-page .ai-cards { grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
+      .ai-slide-page .ai-theme-cards { grid-template-columns:repeat(2,minmax(0,1fr)); }
+      .ai-slide-page .ai-options { grid-template-columns:1fr; gap:12px; }
+      .ai-slide-page .ai-slide-stage { gap:3%; padding:4%; border-radius:10px; }
+      .ai-slide-page .ai-slide-icon { width:28px; height:28px; margin-bottom:6px; font-size:15px; }
+      .ai-slide-page .ai-slide-title { margin-bottom:5px; font-size:clamp(14px,4vw,25px); }
+      .ai-slide-page .ai-slide-subtitle { margin-bottom:5px; }
+      .ai-slide-page .ai-slide-bullets { gap:3px; }
+      .ai-slide-page .ai-slide-bullets li { padding-left:11px; font-size:clamp(8px,2.1vw,12px); }
+      .ai-slide-page .ai-slide-bullets li:before { width:5px; height:5px; }
+      .ai-slide-page .ai-slide-image { border-radius:8px; }
+      .ai-slide-page .ai-thumb { width:112px; flex-basis:112px; }
+    }
+  </style>
+
+  <header class="ai-hero">
+    <div class="ai-hero-copy">
+      <h1>AI Slide Maker</h1>
+      <p class="ai-subtitle">Describe your topic and get a designed presentation with pictures, ready for PowerPoint, PDF or Excel.</p>
+      <div class="ai-badges">
+        <span class="ai-badge">🎨 5 themes</span>
+        <span class="ai-badge">🖼️ Pictures on every slide</span>
+        <span class="ai-badge">🌐 English &amp; Bangla</span>
+        <span class="ai-badge">📁 PPT · PDF · Excel</span>
+      </div>
+    </div>
+    <div class="ai-hero-actions">
+      <div class="ai-stack" aria-hidden="true"><span></span><span></span><span></span></div>
+      <a class="ai-quiet-button ai-user-button" href="{{ slide_user_url }}" title="Account">👤 <span>{{ slide_user }}</span></a>
+      <button id="ai-history-open" class="ai-quiet-button" type="button" title="Open presentation history">◷ <span>History</span></button>
+    </div>
+  </header>
+
+  <section class="ai-panel" aria-label="Presentation settings">
+    <div class="ai-step"><b>1</b><span>Choose a presentation type</span></div>
+    <div id="ai-types" class="ai-cards" role="group" aria-label="Presentation type"></div>
+
+    <div class="ai-step"><b>2</b><span>Pick a look</span></div>
+    <div id="ai-themes" class="ai-cards ai-theme-cards" role="group" aria-label="Presentation theme"></div>
+
+    <div class="ai-step"><b>3</b><span>Customize</span></div>
+    <div class="ai-options">
+      <label class="ai-field">Language
+        <span id="ai-language" class="ai-segment" role="group" aria-label="Presentation language">
+          <button type="button" data-value="Auto" class="is-active">Auto</button>
+          <button type="button" data-value="English">English</button>
+          <button type="button" data-value="Bangla">বাংলা</button>
+        </span>
+      </label>
+      <label class="ai-field">Tone
+        <select id="ai-tone">
+          <option>Professional</option><option>Academic</option><option>Creative</option><option>Persuasive</option><option>Casual</option>
+        </select>
+      </label>
+      <label class="ai-field">Audience
+        <select id="ai-audience">
+          <option>School students</option><option>University / Researchers</option><option>Investors / Executives</option><option>Clients / Customers</option><option>General audience</option>
+        </select>
+      </label>
+      <label class="ai-field">Detail
+        <select id="ai-detail">
+          <option>Balanced (4-5 points)</option><option>Concise (3 points)</option><option>Detailed (6-7 points)</option>
+        </select>
+      </label>
+      <div class="ai-range">
+        <label for="ai-count">Number of slides: <strong id="ai-count-value">7</strong></label>
+        <input id="ai-count" type="range" min="3" max="15" value="7">
+      </div>
+      <label class="ai-field">Pictures
+        <span class="ai-switch-row"><span>Add a photo to every slide</span><span class="ai-switch"><input id="ai-pictures" type="checkbox" checked><i></i></span></span>
+      </label>
+    </div>
+
+    <div class="ai-step"><b>4</b><span>Describe your topic</span></div>
+    <div class="ai-prompt-row">
+      <textarea id="ai-topic" rows="4" maxlength="2000" placeholder="Type or speak: what is your presentation about?"></textarea>
+      <button id="ai-mic" class="ai-mic" type="button" aria-label="Start voice input" title="Voice input">
+        <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="2" width="6" height="12" rx="3" fill="currentColor" fill-opacity=".2"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4M8 22h8"/></svg>
+      </button>
+    </div>
+    <div id="ai-mic-note" class="ai-mic-note" aria-live="polite"></div>
+    <div id="ai-prompts" class="ai-prompts">
+      <button type="button">Climate change for Class 10</button>
+      <button type="button">Startup pitch for a food delivery app</button>
+      <button type="button">Video editing portfolio</button>
+    </div>
+    <div class="ai-create-row">
+      <button id="ai-create" class="ai-create" type="button">✨ Create slides</button>
+      <span class="ai-caption">Unlimited presentations (master account)</span>
+    </div>
+    <p id="ai-status" class="ai-status" aria-live="polite"></p>
+  </section>
+
+  <section id="ai-preview" class="ai-preview" hidden aria-label="Presentation preview">
+    <div class="ai-preview-toolbar">
+      <h2>Slide deck preview</h2>
+      <div class="ai-export-actions">
+        <button id="ai-present" type="button">▶ Present</button>
+        <button id="ai-export-pptx" type="button">Download PPT</button>
+        <button id="ai-export-pdf" type="button">Download PDF</button>
+        <button id="ai-export-xlsx" type="button">Download Excel</button>
+      </div>
+    </div>
+    <div id="ai-thumbnails" class="ai-thumbnails" aria-label="Slide thumbnails"></div>
+    <div class="ai-preview-toolbar">
+      <span id="ai-slide-count" class="ai-caption"></span>
+      <div>
+        <button id="ai-prev" class="ai-nav-button" type="button">← Previous</button>
+        <button id="ai-next" class="ai-nav-button" type="button">Next →</button>
+      </div>
+    </div>
+    <div id="ai-slide-list" class="ai-slide-list"></div>
+  </section>
+
+  <div id="ai-presenter" class="ai-presenter" hidden>
+    <div id="ai-presenter-stage" class="ai-presenter-stage"></div>
+    <div class="ai-presenter-controls">
+      <button id="ai-present-prev" class="ai-nav-button" type="button">← Previous</button>
+      <span id="ai-present-count"></span>
+      <button id="ai-present-next" class="ai-nav-button" type="button">Next →</button>
+      <button id="ai-present-close" class="ai-nav-button" type="button">× Exit</button>
+    </div>
+  </div>
+
+  <dialog id="ai-history-dialog" class="ai-dialog">
+    <h3>My presentations</h3>
+    <p class="ai-caption">Your saved decks are private to your account.</p>
+    <div id="ai-history-list"></div>
+    <button id="ai-history-close" class="ai-nav-button" type="button">Close</button>
+  </dialog>
+</section>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js" defer></script>
+<script src="{{ url_for('static', filename='ai_slide.js') }}" defer></script>
