@@ -5356,6 +5356,14 @@ def dashboard():
         {brand_logo_html}
         <div style="display:flex;align-items:center;gap:18px;">
         {notif_bell_html}
+            <div class="user-profile-area" onclick="toggleProfileMenu(event)" style="margin-left: 12px; cursor: pointer; user-select: none; display: flex; align-items: center; gap: 8px;">
+                <div class="user-meta" style="color: #cbd5e0; font-size: 0.85rem; display: flex; align-items: center; gap: 4px;">
+                    <span class="badge" style="font-size: 0.7rem; background: #3b82f6; color: white; border-radius: 4px; padding: 2px 6px;">Super Admin</span>
+                    <span>Md Tanvir Hassan</span>
+                </div>
+                <div class="user-id-display" style="font-size: 0.7rem; color: #64748b;">ID: ADMIN-7242</div>
+                <div class="user-avatar" style="width: 32px; height: 32px; border-radius: 50%; background: #1e293b; display: flex; align-items: center; justify-content: center; color: white;">M</div>
+            </div>
         </div>
     </div>
     <div class="app-layout">
@@ -5370,16 +5378,6 @@ def dashboard():
                 {('<a href="/dashboard?tab=reports" class="' + ('active' if tab == 'reports' else '') + '">📑 Report <span>›</span></a>') if perm('reports', 'view') else ''}
             </nav>
             <div style="width: 100%;">
-                <div class="user-profile-area" onclick="toggleProfileMenu(event)" style="padding: 8px 12px; margin: 4px; text-align: center; background: rgba(11, 18, 16, 0.8); backdrop-filter: blur(10px); border-radius: 8px; border: 1px solid var(--t-border);">
-                    <div class="user-meta" style="color: #cbd5e0; font-size: 0.85rem;">
-                        <div class="user-name-display" style="display: block; margin: 2px 0;">
-                            <span class="badge {badge_class}" style="font-size: 0.7rem;">{role_e}</span>
-                            {name_e}
-                        </div>
-                        <div class="user-id-display" style="font-size: 0.7rem;">ID: {user_id_e}</div>
-                    </div>
-                    <div class="user-avatar" style="width: 32px; height: 32px; margin: 0 auto; border-radius: 50%; background: #1e293b; display: flex; align-items: center; justify-content: center;">{avatar_html}</div>
-                </div>
                 <div class="sidebar-version" style="padding: 8px 12px; margin: 4px; text-align: center; background: rgba(11, 18, 16, 0.8); backdrop-filter: blur(10px); border-radius: 8px; border: 1px solid var(--t-muted); font-size: 11px; color: var(--t-muted); min-width: 80px;">
                     <span class="app-version-badge" data-app-version>v1.0.01</span>
                 </div>
