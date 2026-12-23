@@ -5356,13 +5356,27 @@ def dashboard():
         {brand_logo_html}
         <div style="display:flex;align-items:center;gap:18px;">
         {notif_bell_html}
-            <div class="user-profile-area" onclick="toggleProfileMenu(event)" style="margin-left: 12px; cursor: pointer; user-select: none; display: flex; align-items: center; gap: 8px;">
-                <div class="user-meta" style="color: #cbd5e0; font-size: 0.85rem; display: flex; align-items: center; gap: 4px;">
-                    <span class="badge" style="font-size: 0.7rem; background: #3b82f6; color: white; border-radius: 4px; padding: 2px 6px;">Super Admin</span>
-                    <span>Md Tanvir Hassan</span>
+            <div class="user-profile-area" onclick="toggleProfileMenu(event)">
+                <div class="user-meta">
+                    <div class="user-name-display">
+                        <span class="badge">{badge_class}</span>
+                        {name_e}
+                    </div>
+                    <div class="user-id-display">ID: {user_id_e}</div>
                 </div>
-                <div class="user-id-display" style="font-size: 0.7rem; color: #64748b;">ID: ADMIN-7242</div>
-                <div class="user-avatar" style="width: 32px; height: 32px; border-radius: 50%; background: #1e293b; display: flex; align-items: center; justify-content: center; color: white;">M</div>
+                <div class="user-avatar">
+                    {avatar_html}
+                </div>
+            </div>
+            <div class="profile-dropdown" id="profileDropdown">
+                <div class="dropdown-header-info">
+                    <div class="d-name">{name_e}</div>
+                    <div class="d-email">{user_email_e}</div>
+                </div>
+                <a href="/dashboard?tab=profile">My Profile / Profile Settings</a>
+                <a href="/dashboard?tab=activity_log">Activity Log</a>
+                <a href="/dashboard?tab=theme">Theme</a>
+                <a href="/logout" class="logout-btn">Logout</a>
             </div>
         </div>
     </div>
