@@ -22,11 +22,14 @@ jobs:
         uses: actions/setup-java@v4
         with:
           distribution: 'temurin'
-          java-version: '17'
+          java-version: '21'
       
       - name: Install dependencies
         run: npm install
       
+      - name: Make gradlew executable
+        run: chmod +x android/gradlew
+
       - name: Sync Capacitor
         run: npx cap sync android
       
