@@ -1,0 +1,9 @@
+{
+  "appId": "com.fuinfotech.opsnexus",
+  "appName": "OpsNexus",
+  "webDir": "dist",
+  "server": {
+    "url": "https://opsnexusadmin.vercel.app",
+    "cleartext": true
+  }
+}

@@ -1623,6 +1623,8 @@ BASE_TEMPLATE = '''
         }
     </style>
     {{ theme_head|default('')|safe }}
+    <!-- In-App Update System -->
+    <script src="/static/app_update.js"></script>
 </head>
 <body>
     <canvas id="theme-live-bg" aria-hidden="true"></canvas>
@@ -5043,7 +5045,15 @@ def dashboard():
                 ('invoice_margin_left','Left Margin (mm)','margin'),
             ]),
             ('theme','4. Page & Theme Setup',[('theme','Apply theme','select','default','obsidian','ocean','emerald','violet','sunset','rose','midnight','charcoal','forest','aurora','indigo','teal','sand','slate','opsnexus','opsdark','sky')]),
-            ('activity','5. Activity Logs',[('clear-logs','Clear activity logs','post')])
+            ('activity','5. Activity Logs',[('clear-logs','Clear activity logs','post')]),
+            ('app_version','6. App Version & Updates',[
+                ('app_version','Current Version','text'),
+                ('min_supported_version','Min Supported Version','text'),
+                ('force_update','Force Update','bool'),
+                ('release_notes','Release Notes','textarea'),
+                ('apk_filename','APK Filename','text'),
+                ('check-update','Check for Update Now','post')
+            ])
         ]
         key=request.args.get('section','general'); section=next((x for x in sections if x[0]==key),sections[0])
         fields=''
@@ -5379,6 +5389,9 @@ def dashboard():
             {settings_nav_html}
             {'<a href="/dashboard?tab=ai_slide" class="' + ('active' if tab == 'ai_slide' else '') + '">🤖 AI Slide <span>›</span></a>'}
             {('<a href="/dashboard?tab=reports" class="' + ('active' if tab == 'reports' else '') + '">📑 Report <span>›</span></a>') if perm('reports', 'view') else ''}
+            <div class="sidebar-version" style="padding: 16px; border-top: 1px solid var(--t-border); text-align: center; font-size: 12px; color: var(--t-muted);">
+                <span class="app-version-badge" data-app-version>v1.0.01</span>
+            </div>
         </div>
         <div class="main-content">
             {content_area}
@@ -6912,7 +6925,7 @@ def delete_user(user_id):
 def save_app_settings():
  if not session.get('logged_in') or not perm('settings', 'edit'): return _deny()
  d=load_settings(); sec=request.args.get('section','general')
- groups={'general':['company_name','currency_symbol','date_format','rows_per_page'],'operator':['active_operators','default_balance','min_balance','max_balance','low_balance_limit'],'security':['reject_remark_required','admin_can_add','admin_can_delete','admin_can_approve','hr_can_add','hr_can_delete','hr_can_approve'],'invoice':['invoice_title','invoice_logo_text','invoice_header_text','invoice_address','invoice_phone','invoice_email','invoice_footer_note','invoice_page_size','invoice_orientation','invoice_margin_top','invoice_margin_right','invoice_margin_bottom','invoice_margin_left'],'theme':['theme']}
+ groups={'general':['company_name','currency_symbol','date_format','rows_per_page'],'operator':['active_operators','default_balance','min_balance','max_balance','low_balance_limit'],'security':['reject_remark_required','admin_can_add','admin_can_delete','admin_can_approve','hr_can_add','hr_can_delete','hr_can_approve'],'invoice':['invoice_title','invoice_logo_text','invoice_header_text','invoice_address','invoice_phone','invoice_email','invoice_footer_note','invoice_page_size','invoice_orientation','invoice_margin_top','invoice_margin_right','invoice_margin_bottom','invoice_margin_left'],'theme':['theme'],'app_version':['app_version','min_supported_version','force_update','release_notes','apk_filename']}
  bools={'allow_duplicate_phone','reject_remark_required','admin_can_add','admin_can_delete','admin_can_bulk_delete','admin_can_approve','hr_can_add','hr_can_delete','hr_can_bulk_delete','hr_can_approve','member_can_view_balance','member_can_view_logs','otp_login_enabled','notifications_enabled','requisition_notifications','low_balance_notifications','show_prepared_by','show_approved_by'}
  for k in groups.get(sec,[]):
   if k in bools:d[k]=request.form.get(k)=='true'
@@ -8742,6 +8755,56 @@ def save_theme():
 def logout():
     session.clear()
     return redirect(url_for('login'))
+
+# --- App Version & Update API Endpoints ---
+@app.route("/api/app-version")
+def api_app_version():
+    """Return current app version and update information."""
+    app_version = "1.0.02"
+    min_supported_version = "1.0.01"
+    force_update = "0"
+    release_notes = "UI refinements, AI Slide fixes, and stability improvements."
+    apk_filename = "OpsNexus-v1.0.02.apk"
+    download_url = "/download/app/" + apk_filename
+    return jsonify(
+        version=app_version,
+        force_update=(force_update == "1"),
+        release_notes=release_notes,
+        download_url=download_url,
+    )
+
+
+@app.route("/download/app/<filename>")
+def api_download_app(filename):
+    """Serve APK files for in-app update downloads from static/releases/."""
+    import os
+    from flask import send_file, abort
+
+    # Ensure the file is an .apk (security)
+    if not filename.endswith(".apk"):
+        abort(404)
+
+    # Use APP_DIR defined at module level (line 57)
+    releases_dir = os.path.join(APP_DIR, "static", "releases")
+    # Auto-create the directory if missing
+    if not os.path.exists(releases_dir):
+        os.makedirs(releases_dir, exist_ok=True)
+
+    # Check if file exists
+    file_path = os.path.join(releases_dir, filename)
+    if not os.path.isfile(file_path):
+        abort(404)
+
+    return send_file(
+        file_path,
+        mimetype="application/vnd.android.package-archive",
+        as_attachment=True,
+        download_name=filename,
+    )
+
+
+# --- App Version & Update Control Section inside Settings ---
+# (The UI references these settings keys; no new route needed if already handled)
 
 if __name__ == '__main__':
     # debug=True with host 0.0.0.0 exposes the Werkzeug debugger to the network.

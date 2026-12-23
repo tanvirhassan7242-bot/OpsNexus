@@ -1,0 +1,26 @@
+{
+  "name": "ops-nexus-project",
+  "version": "1.0.0",
+  "description": "��#\u0000 \u0000O\u0000p\u0000s\u0000N\u0000e\u0000x\u0000u\u0000s\u0000\r\u0000 \u0000",
+  "main": "sw.js",
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/tanvirhassan7242-bot/OpsNexus.git"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "bugs": {
+    "url": "https://github.com/tanvirhassan7242-bot/OpsNexus/issues"
+  },
+  "homepage": "https://github.com/tanvirhassan7242-bot/OpsNexus#readme",
+  "dependencies": {
+    "@capacitor/android": "^9.2.1",
+    "@capacitor/cli": "^9.2.1",
+    "@capacitor/core": "^9.2.1"
+  }
+}
