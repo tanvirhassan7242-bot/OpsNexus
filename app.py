@@ -5359,29 +5359,28 @@ def dashboard():
         </div>
     </div>
     <div class="app-layout">
-        <div class="sidebar" style="display:flex;flex-direction:column;height:100%;">
-            <a href="/dashboard?tab=overview" class="{'active' if tab == 'overview' else ''}">📊 Dashboard <span>›</span></a>
-            {('<a href="/dashboard?tab=employees" class="' + ('active' if tab == 'employees' else '') + '">👥 All Members List <span>›</span></a>') if _can_mem else ''}
-            {('<a href="/dashboard?tab=requisitions" class="' + ('active' if tab == 'requisitions' else '') + '">📋 Office Requisition <span>›</span></a>') if _can_req else ''}
-            {users_nav_html}
-            {settings_nav_html}
-            {'<a href="/dashboard?tab=ai_slide" class="' + ('active' if tab == 'ai_slide' else '') + '">🤖 AI Slide <span>›</span></a>'}
-            {('<a href="/dashboard?tab=reports" class="' + ('active' if tab == 'reports' else '') + '">📑 Report <span>›</span></a>') if perm('reports', 'view') else ''}
-            <div style="flex-grow:1;"></div>
-            <div style="display:flex;align-items:flex-end;width:100%;margin-top:8px;">
-                <div class="user-profile-area" onclick="toggleProfileMenu(event)" style="margin-right:16px;">
-                    <div class="user-meta">
-                        <div class="user-name-display">
-                            <span class="badge {badge_class}">{role_e}</span>
+        <div class="sidebar" style="display:flex;flex-direction:column;height:100vh; justify-content: space-between; overflow: hidden;;">
+            <nav style="overflow-y: auto; flex: 1; padding-bottom: 4px;">
+                <a href="/dashboard?tab=overview" class="{'active' if tab == 'overview' else ''}">📊 Dashboard <span>›</span></a>
+                {('<a href="/dashboard?tab=employees" class="' + ('active' if tab == 'employees' else '') + '">👥 All Members List <span>›</span></a>') if _can_mem else ''}
+                {('<a href="/dashboard?tab=requisitions" class="' + ('active' if tab == 'requisitions' else '') + '">📋 Office Requisition <span>›</span></a>') if _can_req else ''}
+                {users_nav_html}
+                {settings_nav_html}
+                {'<a href="/dashboard?tab=ai_slide" class="' + ('active' if tab == 'ai_slide' else '') + '">🤖 AI Slide <span>›</span></a>'}
+                {('<a href="/dashboard?tab=reports" class="' + ('active' if tab == 'reports' else '') + '">📑 Report <span>›</span></a>') if perm('reports', 'view') else ''}
+            </nav>
+            <div style="width: 100%;">
+                <div class="user-profile-area" onclick="toggleProfileMenu(event)" style="padding: 8px 12px; margin: 4px; text-align: center; background: rgba(11, 18, 16, 0.8); backdrop-filter: blur(10px); border-radius: 8px; border: 1px solid var(--t-border);">
+                    <div class="user-meta" style="color: #cbd5e0; font-size: 0.85rem;">
+                        <div class="user-name-display" style="display: block; margin: 2px 0;">
+                            <span class="badge {badge_class}" style="font-size: 0.7rem;">{role_e}</span>
                             {name_e}
                         </div>
-                        <div class="user-id-display">ID: {user_id_e}</div>
+                        <div class="user-id-display" style="font-size: 0.7rem;">ID: {user_id_e}</div>
                     </div>
-                    <div class="user-avatar">
-                        {avatar_html}
-                    </div>
+                    <div class="user-avatar" style="width: 32px; height: 32px; margin: 0 auto; border-radius: 50%; background: #1e293b; display: flex; align-items: center; justify-content: center;">{avatar_html}</div>
                 </div>
-                <div class="sidebar-version" style="margin-left:auto;padding: 8px 16px; border-top: 1px solid var(--t-border); text-align: center; font-size: 12px; color: var(--t-muted); min-width: 80px;">
+                <div class="sidebar-version" style="padding: 8px 12px; margin: 4px; text-align: center; background: rgba(11, 18, 16, 0.8); backdrop-filter: blur(10px); border-radius: 8px; border: 1px solid var(--t-muted); font-size: 11px; color: var(--t-muted); min-width: 80px;">
                     <span class="app-version-badge" data-app-version>v1.0.01</span>
                 </div>
             </div>
