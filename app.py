@@ -6223,7 +6223,10 @@ def api_ai_slide_generate():
         f"Return exactly {count - 1} content slides; a separate title slide will be added.\nTopic: {topic}"
     )
     generated = slide_ai_provider(system, prompt)
-    result = slide_generated_deck(generated, fallback, count, language, include_pictures)
+    if not generated:
+        result = slide_generated_deck(fallback, fallback, count, language, include_pictures)
+    else:
+        result = slide_generated_deck(generated, fallback, count, language, include_pictures)
     result["theme"] = theme
     slide_bump("deck")
     return jsonify(result)
@@ -6241,10 +6244,13 @@ def api_ai_slide_history_list():
         ).fetchall()
         items = []
         for hid, title, updated, deck_json in rows:
-            saved_deck = json.loads(deck_json)
-            items.append({"id": hid, "title": title, "updated": updated, "slides": len(saved_deck.get("slides", [])) + 1})
+            try:
+                saved_deck = json.loads(deck_json) if deck_json else {}
+                items.append({"id": hid, "title": title, "updated": updated, "slides": len(saved_deck.get("slides", [])) + 1})
+            except (ValueError, TypeError):
+                items.append({"id": hid, "title": title or "Untitled", "updated": updated, "slides": 1})
         return jsonify(items=items)
-    except (sqlite3.Error, ValueError, TypeError):
+    except sqlite3.Error:
         return jsonify(error="Could not load presentation history."), 500
     finally:
         if conn:
@@ -6265,7 +6271,12 @@ def api_ai_slide_history_get(history_id):
         ).fetchone()
         if not row:
             return jsonify(error="That presentation was not found."), 404
-        return jsonify(id=history_id, deck=json.loads(row[0]), theme=row[1])
+        deck = {}
+        try:
+            deck = json.loads(row[0])
+        except (ValueError, TypeError):
+            pass
+        return jsonify(id=history_id, deck=deck, theme=row[1])
     except (sqlite3.Error, ValueError, TypeError):
         return jsonify(error="Could not open that presentation."), 500
     finally:
