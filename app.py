@@ -5356,32 +5356,10 @@ def dashboard():
         {brand_logo_html}
         <div style="display:flex;align-items:center;gap:18px;">
         {notif_bell_html}
-        <div class="user-profile-area" onclick="toggleProfileMenu(event)">
-            <div class="user-meta">
-                <div class="user-name-display">
-                    <span class="badge {badge_class}">{role_e}</span>
-                    {name_e}
-                </div>
-                <div class="user-id-display">ID: {user_id_e}</div>
-            </div>
-            <div class="user-avatar">
-                {avatar_html}
-            </div>
-            <div class="profile-dropdown" id="profileDropdown">
-                <div class="dropdown-header-info">
-                    <div class="d-name">{name_e}</div>
-                    <div class="d-email">{user_email_e}</div>
-                </div>
-                <a href="/dashboard?tab=profile">👤 Profile</a>
-                <a href="/dashboard?tab=activity_log">🕒 Activity Log</a>
-                <a href="/dashboard?tab=theme">🎨 Theme</a>
-                <a href="/logout" class="logout-btn">🔴 Logout</a>
-            </div>
-        </div>
         </div>
     </div>
     <div class="app-layout">
-        <div class="sidebar">
+        <div class="sidebar" style="display:flex;flex-direction:column;height:100%;">
             <a href="/dashboard?tab=overview" class="{'active' if tab == 'overview' else ''}">📊 Dashboard <span>›</span></a>
             {('<a href="/dashboard?tab=employees" class="' + ('active' if tab == 'employees' else '') + '">👥 All Members List <span>›</span></a>') if _can_mem else ''}
             {('<a href="/dashboard?tab=requisitions" class="' + ('active' if tab == 'requisitions' else '') + '">📋 Office Requisition <span>›</span></a>') if _can_req else ''}
@@ -5389,8 +5367,23 @@ def dashboard():
             {settings_nav_html}
             {'<a href="/dashboard?tab=ai_slide" class="' + ('active' if tab == 'ai_slide' else '') + '">🤖 AI Slide <span>›</span></a>'}
             {('<a href="/dashboard?tab=reports" class="' + ('active' if tab == 'reports' else '') + '">📑 Report <span>›</span></a>') if perm('reports', 'view') else ''}
-            <div class="sidebar-version" style="padding: 16px; border-top: 1px solid var(--t-border); text-align: center; font-size: 12px; color: var(--t-muted);">
-                <span class="app-version-badge" data-app-version>v1.0.01</span>
+            <div style="flex-grow:1;"></div>
+            <div style="display:flex;align-items:flex-end;width:100%;margin-top:8px;">
+                <div class="user-profile-area" onclick="toggleProfileMenu(event)" style="margin-right:16px;">
+                    <div class="user-meta">
+                        <div class="user-name-display">
+                            <span class="badge {badge_class}">{role_e}</span>
+                            {name_e}
+                        </div>
+                        <div class="user-id-display">ID: {user_id_e}</div>
+                    </div>
+                    <div class="user-avatar">
+                        {avatar_html}
+                    </div>
+                </div>
+                <div class="sidebar-version" style="margin-left:auto;padding: 8px 16px; border-top: 1px solid var(--t-border); text-align: center; font-size: 12px; color: var(--t-muted); min-width: 80px;">
+                    <span class="app-version-badge" data-app-version>v1.0.01</span>
+                </div>
             </div>
         </div>
         <div class="main-content">
