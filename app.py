@@ -5368,15 +5368,12 @@ def dashboard():
     body_content = f'''
     <div class="top-header">
         {brand_logo_html}
-        <div style="display:flex;align-items:center;gap:18px;">
-        {notif_bell_html}
+        <div class="right-actions" style="margin-left: auto; display: flex; align-items: center; justify-content: flex-end; gap: 12px;">
+            {notif_bell_html}
+            <div class="recycle-bin-icon">🗑️</div>
             <div class="user-profile-area" onclick="toggleProfileMenu(event)">
                 <div class="profile-pill">
                     <span class="badge {badge_css}">{badge_class}</span>
-                    <div class="user-name-and-id">
-                        <div class="user-name-display">{name_e}</div>
-                        <div class="user-id-display">ID: {user_id_e}</div>
-                    </div>
                     <div class="user-avatar">
                         <div class="avatar-inner">
                             <span class="m-icon">M</span>
@@ -5384,23 +5381,19 @@ def dashboard():
                         </div>
                     </div>
                 </div>
-                <div class="profile-dropdown" id="profileDropdown">
-                    <div class="dropdown-header">
-                        <div class="d-name">{name_e}</div>
-                        <div class="d-email">{user_email_e}</div>
-                    </div>
-                    <div class="dropdown-divider"></div>
-                    <a href="/dashboard?tab=profile" class="dropdown-item">My Profile / Profile Settings</a>
-                    <a href="/dashboard?tab=activity_log" class="dropdown-item">Activity Log</a>
-                    <a href="/dashboard?tab=theme" class="dropdown-item">Theme</a>
-                    <a href="/logout" class="dropdown-item logout-btn">Logout</a>
-                </div>
             </div>
         </div>
-        <div class="right-actions">
-                    <div class="recycle-bin-icon">🗑️</div>
-                    <div class="notification-bell">🔔</div>
-                </div>
+        <div class="profile-dropdown" id="profileDropdown">
+            <div class="dropdown-header">
+                <div class="d-name">{name_e}</div>
+                <div class="d-email">{user_email_e}</div>
+            </div>
+            <div class="dropdown-divider"></div>
+            <a href="/dashboard?tab=profile" class="dropdown-item">My Profile / Profile Settings</a>
+            <a href="/dashboard?tab=activity_log" class="dropdown-item">Activity Log</a>
+            <a href="/dashboard?tab=theme" class="dropdown-item">Theme</a>
+            <a href="/logout" class="dropdown-item logout-btn">Logout</a>
+        </div>
     </div>
     <div class="app-layout">
         <div class="sidebar" style="display:flex;flex-direction:column;height:100vh; justify-content: space-between; overflow: hidden;;">
