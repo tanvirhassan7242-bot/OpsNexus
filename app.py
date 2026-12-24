@@ -34,7 +34,6 @@ from pptx.util import Inches as In, Pt
 from flask import send_file
 
 app = Flask(__name__)
-app.config['PROPAGATE_EXCEPTIONS'] = True
 # NOTE: Production-e environment variable diye set korben (SECRET_KEY, ADMIN_IDENTIFIER, ADMIN_PASSWORD)
 app.secret_key = os.environ.get('SECRET_KEY', 'opsnexus_secret_key')
 # Stay logged in for 12 hours (refreshed on every click) so the session does not drop while working
@@ -1934,8 +1933,6 @@ def dashboard():
     conn.row_factory = sqlite3.Row
     
     show_no_data_popup = False
-    employees = []
-    requisitions = []
     try:
         if tab == 'employees':
             if from_date and to_date:
@@ -2503,13 +2500,13 @@ def dashboard():
         <div class="panel">
             <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px;">
                 <h3 style="margin: 0;">📋 Office Requisition List (''' + str(len(requisitions)) + ''')</h3>
-                <div>''' + req_bulk_btn + '''</div>
+                <div><a href="/dashboard?tab=requisitions" style="background: #64748B; color: white; padding: 8px 14px; border-radius: 8px; text-decoration: none; font-size: 13px;">Reset</a></div>
             </div>
             <form id="bulkDeleteReqForm" action="/bulk_delete_requisitions" method="POST">
                 <table>
                     <thead>
                         <tr>
-                            <th style="width: 30px; text-align: center;"><input type="checkbox" id="selectAllReq" onclick="toggleSelectAll(this, \'req-checkbox\', \'bulkDeleteReqBtn\')" />' if perm(
+                            <th style="width: 30px; text-align: center;"><input type="checkbox" id="selectAllReq" onclick="toggleSelectAll(this, \'req-checkbox\', \'bulkDeleteReqBtn\')>' if perm(
 
 
         <input type="hidden" name="tab" value="requisitions"></th>
