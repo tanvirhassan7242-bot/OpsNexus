@@ -34,6 +34,7 @@ from pptx.util import Inches as In, Pt
 from flask import send_file
 
 app = Flask(__name__)
+app.config['PROPAGATE_EXCEPTIONS'] = True
 # NOTE: Production-e environment variable diye set korben (SECRET_KEY, ADMIN_IDENTIFIER, ADMIN_PASSWORD)
 app.secret_key = os.environ.get('SECRET_KEY', 'opsnexus_secret_key')
 # Stay logged in for 12 hours (refreshed on every click) so the session does not drop while working
@@ -43,7 +44,7 @@ app.config['SESSION_COOKIE_SAMESITE'] = 'Lax'
 # --- Diagnostic error handler: log full traceback to stderr for Vercel logs ---
 @app.errorhandler(500)
 def _internal_error(error):
-    _tb.print_exc()
+    traceback.print_exc()
     return "Internal Error - check logs", 500
 
 @app.errorhandler(404)
@@ -1933,6 +1934,8 @@ def dashboard():
     conn.row_factory = sqlite3.Row
     
     show_no_data_popup = False
+    employees = []
+    requisitions = []
     try:
         if tab == 'employees':
             if from_date and to_date:
@@ -1942,7 +1945,7 @@ def dashboard():
             else:
                 employees = conn.execute("SELECT * FROM employees").fetchall()
     except sqlite3.OperationalError as e:
-        _tb.print_exc()
+        traceback.print_exc()
         employees = []
     try:
         if tab == 'requisitions':
@@ -1953,7 +1956,7 @@ def dashboard():
             else:
                 requisitions = conn.execute("SELECT * FROM requisitions").fetchall()
     except sqlite3.OperationalError as e:
-        _tb.print_exc()
+        traceback.print_exc()
         requisitions = []
     try:
         # Activity log: HR (and the owner) see everybody's; every other user sees ONLY his own activities.
@@ -1963,7 +1966,7 @@ def dashboard():
             logs = conn.execute("SELECT * FROM activity_logs WHERE actor_key=? ORDER BY id DESC LIMIT 15",
                                 (session.get('actor_key') or '-',)).fetchall()
     except sqlite3.OperationalError as e:
-        _tb.print_exc()
+        traceback.print_exc()
         logs = []
     
     total_balance = sum(int(emp['balance'] or 0) for emp in employees)
@@ -2506,7 +2509,7 @@ def dashboard():
                 <table>
                     <thead>
                         <tr>
-                            <th style="width: 30px; text-align: center;"><input type="checkbox" id="selectAllReq" onclick="toggleSelectAll(this, \'req-checkbox\', \'bulkDeleteReqBtn\')>' if perm(
+                            <th style="width: 30px; text-align: center;"><input type="checkbox" id="selectAllReq" onclick="toggleSelectAll(this, \'req-checkbox\', \'bulkDeleteReqBtn\')" />' if perm(
 
 
         <input type="hidden" name="tab" value="requisitions"></th>
