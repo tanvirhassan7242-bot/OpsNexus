@@ -1330,18 +1330,29 @@ BASE_TEMPLATE = '''
         @media (prefers-reduced-motion: reduce) { .brand-text, .brand-anim { animation-duration: 120s; } }
 
         .user-profile-area { position: relative; display: flex; align-items: center; gap: 12px; cursor: pointer; user-select: none; }
-        .user-avatar { width: 38px; height: 38px; background: #1e293b; color: #ffffff; border-radius: 50%; display: flex; justify-content: center; align-items: center; font-weight: bold; font-size: 15px; overflow: hidden; }
+        .user-avatar { width: 38px; height: 38px; background: #1e293b; color: #ffffff; border-radius: 50%; display: flex; justify-content: center; align-items: center; font-weight: bold; font-size: 15px; overflow: hidden; box-shadow: 0 4px 12px rgba(0,0,0,0.4), inset 0 1px 0 rgba(255,255,255,0.1); transition: transform 0.2s; }
+        .user-avatar:hover { transform: translateY(-1px); }
+        .user-avatar .avatar-ring { position: absolute; inset: -4px; border-radius: 50%; border: 2px solid rgba(255,255,255,0.2); box-shadow: 0 0 10px rgba(37,99,235,0.4); }
         .user-avatar img { width: 100%; height: 100%; object-fit: cover; }
         .user-meta { display: flex; flex-direction: column; text-align: right; }
         .user-name-display { font-size: 14px; font-weight: bold; color: #1e293b; display: flex; align-items: center; gap: 6px; justify-content: flex-end; }
         .user-id-display { font-size: 11px; color: #64748b; font-weight: 600; }
         
-        .profile-dropdown { display: none; position: absolute; top: 52px; right: 0; background: #ffffff; min-width: 220px; box-shadow: 0 10px 25px rgba(0,0,0,0.2); border: 1px solid #e2e8f0; border-radius: 8px; max-height: 400px; overflow-y: auto; z-index: 99999; }
+        .profile-dropdown { display: none; position: absolute; top: 56px; right: 0; background: rgba(30,41,59,0.95); border: 1px solid rgba(147,197,253,0.3); border-radius: 12px; box-shadow: 0 8px 20px rgba(0,0,0,0.35), inset 0 1px 0 rgba(255,255,255,0.14); min-width: 220px; max-height: 400px; overflow-y: auto; z-index: 99999; }
         .profile-dropdown.show { display: block !important; }
-        .dropdown-header-info { padding: 15px; background: #1e293b; color: white; border-bottom: 1px solid #334155; }
-        .profile-dropdown a { display: flex; align-items: center; gap: 12px; padding: 12px 16px; color: #334155; text-decoration: none; font-size: 14px; transition: background 0.2s; }
-        .profile-dropdown a:hover { background-color: #f1f5f9; }
-        .profile-dropdown a.logout-btn { color: #dc2626; border-top: 1px solid #e2e8f0; }
+        .dropdown-header-info { padding: 18px 20px; background: linear-gradient(135deg, #0d1f28, #1e2d36); color: white; border-bottom: 1px solid rgba(255,255,255,0.2); border-radius: 12px 12px 0 0; display: flex; align-items: center; gap: 12px; }
+        .dropdown-header-info .d-name { font-weight: 600; }
+        .dropdown-header-info .d-email { font-size: 12px; opacity: 0.7; }
+        .profile-dropdown a { display: flex; align-items: center; gap: 12px; padding: 10px 20px; color: #cbd5e0; text-decoration: none; font-size: 14px; transition: background 0.15s; border-bottom: 1px solid rgba(255,255,255,0.08); }
+        .profile-dropdown a:hover { background: rgba(255,255,255,0.08); }
+        .profile-dropdown a:last-child { border-bottom: none; }
+        .profile-dropdown a.logout-btn { color: #f87171; }
+        .profile-dropdown a:hover.logout-btn { background: rgba(255,113,113,0.1); }
+        
+        /* Badge color definitions */
+        .badge-admin { background: #fee2e2; color: #dc2626; padding: 2px 8px; border-radius: 10px; font-size: 12px; font-weight: bold; }
+        .badge-hr { background: #e0f2fe; color: #0284c7; padding: 2px 8px; border-radius: 10px; font-size: 12px; font-weight: bold; }
+        .badge-member { background: #dcfce7; color: #16a34a; padding: 2px 8px; border-radius: 10px; font-size: 12px; font-weight: bold; }
 
         /* Layout & Sidebar */
         .app-layout { display: flex; margin-top: 65px; min-height: calc(100vh - 65px); position: relative; z-index: 1; }
@@ -3072,11 +3083,19 @@ def dashboard():
     </a>
     '''
     
-    badge_class = 'badge-member'
-    if role == 'HR':
-        badge_class = 'badge-hr'
+    # Role-to-badge mapping: display label + CSS class for color-coded badge
+    if is_owner():
+        badge_class = 'Super Admin'
+        badge_css = 'badge-admin'  # super admin gets admin-colored badge
     elif role == 'Admin':
-        badge_class = 'badge-admin'
+        badge_class = 'Admin'
+        badge_css = 'badge-admin'
+    elif role == 'HR':
+        badge_class = 'HR'
+        badge_css = 'badge-hr'
+    else:
+        badge_class = 'Member'
+        badge_css = 'badge-member'
 
     popup_action_js = ""
     if delete_msg or success_msg or request.args.get('denied'):
@@ -5359,7 +5378,7 @@ def dashboard():
             <div class="user-profile-area" onclick="toggleProfileMenu(event)">
                 <div class="user-meta">
                     <div class="user-name-display">
-                        <span class="badge">{badge_class}</span>
+                        <span class="badge {badge_css}">{badge_class}</span>
                         {name_e}
                     </div>
                     <div class="user-id-display">ID: {user_id_e}</div>
