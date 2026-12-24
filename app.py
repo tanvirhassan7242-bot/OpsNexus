@@ -58,6 +58,7 @@ if IS_VERCEL:
             bundled_db = os.path.join(APP_DIR, 'fu_infotech.db')
             if os.path.exists(bundled_db):
                 shutil.copy2(bundled_db, _VERCEL_DB)
+                os.chmod(_VERCEL_DB, 0o666)  # Ensure writable on Vercel /tmp
         except OSError:
             pass  # Read-only filesystem: skip copy, /tmp/db may be freshly initialized
     DB_NAME = _VERCEL_DB
@@ -265,6 +266,15 @@ def init_db():
     if not column_exists(cursor, 'app_users', 'approved_at'):
         cursor.execute("ALTER TABLE app_users ADD COLUMN approved_at DATETIME")
     cursor.execute('''
+        CREATE TABLE IF NOT EXISTS fund_transactions (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            entry_date TEXT NOT NULL,
+            kind TEXT NOT NULL CHECK(kind IN ('in','out')),
+            amount INTEGER NOT NULL CHECK(amount > 0),
+            note TEXT
+        )
+    ''')
+    cursor.execute('''
         CREATE TABLE IF NOT EXISTS activity_logs (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             action TEXT NOT NULL,
@@ -373,8 +383,11 @@ def log_act(conn, action):
         key = session.get('actor_key')
         name = session.get('name')
         role = session.get('role')
-    conn.execute("INSERT INTO activity_logs (action, actor_key, actor_name, actor_role) VALUES (?,?,?,?)",
-                 (action, key, name, role))
+    try:
+        conn.execute("INSERT INTO activity_logs (action, actor_key, actor_name, actor_role) VALUES (?,?,?,?)",
+                     (action, key, name, role))
+    except sqlite3.OperationalError:
+        pass  # Silently fail on read-only filesystem (e.g. Vercel /tmp)
 
 
 # ---------------------------- Access control ------------------------------
