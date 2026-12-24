@@ -1329,30 +1329,20 @@ BASE_TEMPLATE = '''
         }
         @media (prefers-reduced-motion: reduce) { .brand-text, .brand-anim { animation-duration: 120s; } }
 
-        .user-profile-area { position: relative; display: flex; align-items: center; gap: 12px; cursor: pointer; user-select: none; }
-        .user-avatar { width: 38px; height: 38px; background: #1e293b; color: #ffffff; border-radius: 50%; display: flex; justify-content: center; align-items: center; font-weight: bold; font-size: 15px; overflow: hidden; box-shadow: 0 4px 12px rgba(0,0,0,0.4), inset 0 1px 0 rgba(255,255,255,0.1); transition: transform 0.2s; }
-        .user-avatar:hover { transform: translateY(-1px); }
-        .user-avatar .avatar-ring { position: absolute; inset: -4px; border-radius: 50%; border: 2px solid rgba(255,255,255,0.2); box-shadow: 0 0 10px rgba(37,99,235,0.4); }
-        .user-avatar img { width: 100%; height: 100%; object-fit: cover; }
-        .user-meta { display: flex; flex-direction: column; text-align: right; }
-        .user-name-display { font-size: 14px; font-weight: bold; color: #1e293b; display: flex; align-items: center; gap: 6px; justify-content: flex-end; }
-        .user-id-display { font-size: 11px; color: #64748b; font-weight: 600; }
-        
-        .profile-dropdown { display: none; position: absolute; top: 56px; right: 0; background: rgba(30,41,59,0.95); border: 1px solid rgba(147,197,253,0.3); border-radius: 12px; box-shadow: 0 8px 20px rgba(0,0,0,0.35), inset 0 1px 0 rgba(255,255,255,0.14); min-width: 220px; max-height: 400px; overflow-y: auto; z-index: 99999; }
-        .profile-dropdown.show { display: block !important; }
-        .dropdown-header-info { padding: 18px 20px; background: linear-gradient(135deg, #0d1f28, #1e2d36); color: white; border-bottom: 1px solid rgba(255,255,255,0.2); border-radius: 12px 12px 0 0; display: flex; align-items: center; gap: 12px; }
-        .dropdown-header-info .d-name { font-weight: 600; }
-        .dropdown-header-info .d-email { font-size: 12px; opacity: 0.7; }
-        .profile-dropdown a { display: flex; align-items: center; gap: 12px; padding: 10px 20px; color: #cbd5e0; text-decoration: none; font-size: 14px; transition: background 0.15s; border-bottom: 1px solid rgba(255,255,255,0.08); }
-        .profile-dropdown a:hover { background: rgba(255,255,255,0.08); }
-        .profile-dropdown a:last-child { border-bottom: none; }
-        .profile-dropdown a.logout-btn { color: #f87171; }
-        .profile-dropdown a:hover.logout-btn { background: rgba(255,113,113,0.1); }
-        
-        /* Badge color definitions */
-        .badge-admin { background: #fee2e2; color: #dc2626; padding: 2px 8px; border-radius: 10px; font-size: 12px; font-weight: bold; }
-        .badge-hr { background: #e0f2fe; color: #0284c7; padding: 2px 8px; border-radius: 10px; font-size: 12px; font-weight: bold; }
-        .badge-member { background: #dcfce7; color: #16a34a; padding: 2px 8px; border-radius: 10px; font-size: 12px; font-weight: bold; }
+        .user-profile-area { position: relative; display: flex; align-items: center; gap: 14px; cursor: pointer; user-select: none; }
+        .user-profile-area .profile-pill { position: relative; display: inline-flex; align-items: center; gap: 8px; background: linear-gradient(145deg, rgba(255,255,255,0.08), rgba(0,0,0,0.28)); border: 1px solid rgba(255,255,255,0.14); border-radius: 999px; padding: 6px 8px 6px 14px; backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); transition: all 0.22s ease; box-shadow: 0 8px 20px rgba(0,0,0,0.45), inset 0 1px 1px rgba(255,255,255,0.18), inset 0 -2px 4px rgba(0,0,0,0.35); min-width: 0; }
+        .user-profile-area .profile-pill:hover { transform: translateY(-2px); box-shadow: 0 12px 28px rgba(0,0,0,0.5), inset 0 1px 1px rgba(255,255,255,0.2), inset 0 -2px 4px rgba(0,0,0,0.4), 0 0 0 1px rgba(37, 199, 84, 0.3); }
+        .user-profile-area .profile-pill:active { transform: translateY(0px) scale(0.99); box-shadow: 0 4px 10px rgba(0,0,0,0.45), inset 0 1px 1px rgba(255,255,255,0.18), inset 0 -2px 4px rgba(0,0,0,0.35); }
+        .user-profile-area .profile-pill .badge-super-admin { background: linear-gradient(135deg, #1f3b2c, #0d2520); color: #d4edda; padding: 3px 8px; border-radius: 20px; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px; box-shadow: inset 0 1px 0 rgba(255,255,255,0.25), 0 1px 2px rgba(0,0,0,0.3); border: 1px solid rgba(255,255,255,0.15); min-width: 0; }
+        .user-profile-area .profile-pill .badge { background: none; color: inherit; padding: 0; font-size: inherit; font-weight: inherit; text-transform: none; min-width: 0; }
+        .user-profile-area .profile-pill .user-name-and-id { display: flex; flex-direction: column; align-items: flex-end; gap: 1px; }
+        .user-profile-area .profile-pill .user-name-display { font-size: 13px; font-weight: 600; letter-spacing: 0.2px; color: #e8f4fd; white-space: nowrap; }
+        .user-profile-area .profile-pill .user-id-display { font-size: 10px; color: #66b2ff; font-family: ui-monospace, SF Mono, monospace; }
+        .user-profile-area .profile-pill .user-avatar { width: 34px; height: 34px; flex-shrink: 0; }
+        .user-profile-area .profile-pill .user-avatar .avatar-inner { position: relative; width: 100%; height: 100%; border-radius: 50%; background: linear-gradient(135deg, #1f3b2c, #0b1410); display: flex; justify-content: center; align-items: center; font-weight: bold; font-size: 14px; color: #d4edda; box-shadow: 0 2px 6px rgba(0,0,0,0.5), inset 0 1px 0 rgba(255,255,255,0.1), inset 0 -1px 2px rgba(0,0,0,0.3); }
+        .user-profile-area .profile-pill .user-avatar .avatar-inner::after { content: ''; position: absolute; inset: 4px; border-radius: 50%; border: 1.5px solid rgba(229, 193, 88, 0.55); }
+        .user-profile-area .profile-pill .user-avatar .avatar-inner .online-dot { position: absolute; bottom: 2px; right: 2px; width: 8px; height: 8px; border-radius: 50%; background: #22c55e; border: 1.5px solid #1e293b; box-shadow: 0 1px 2px rgba(0,0,0,0.5); }
+        .user-profile-area .profile-pill .user-avatar .avatar-inner .m-icon { font-size: 14px; }
 
         /* Layout & Sidebar */
         .app-layout { display: flex; margin-top: 65px; min-height: calc(100vh - 65px); position: relative; z-index: 1; }
@@ -5376,15 +5366,18 @@ def dashboard():
         <div style="display:flex;align-items:center;gap:18px;">
         {notif_bell_html}
             <div class="user-profile-area" onclick="toggleProfileMenu(event)">
-                <div class="user-meta">
-                    <div class="user-name-display">
-                        <span class="badge {badge_css}">{badge_class}</span>
-                        {name_e}
+                <div class="profile-pill">
+                    <span class="badge {badge_css}">{badge_class}</span>
+                    <div class="user-name-and-id">
+                        <div class="user-name-display">{name_e}</div>
+                        <div class="user-id-display">ID: {user_id_e}</div>
                     </div>
-                    <div class="user-id-display">ID: {user_id_e}</div>
-                </div>
-                <div class="user-avatar">
-                    {avatar_html}
+                    <div class="user-avatar">
+                        <div class="avatar-inner">
+                            <span class="m-icon">M</span>
+                            <span class="online-dot"></span>
+                        </div>
+                    </div>
                 </div>
             </div>
             <div class="profile-dropdown" id="profileDropdown">
