@@ -20,6 +20,7 @@ import io
 import hashlib
 import hmac
 import time
+import traceback
 import requests
 from concurrent.futures import ThreadPoolExecutor
 from functools import lru_cache
@@ -38,6 +39,16 @@ app.secret_key = os.environ.get('SECRET_KEY', 'opsnexus_secret_key')
 # Stay logged in for 12 hours (refreshed on every click) so the session does not drop while working
 app.config['PERMANENT_SESSION_LIFETIME'] = _TD(hours=12)
 app.config['SESSION_COOKIE_SAMESITE'] = 'Lax'
+
+# --- Diagnostic error handler: log full traceback to stderr for Vercel logs ---
+@app.errorhandler(500)
+def _internal_error(error):
+    _tb.print_exc()
+    return "Internal Error - check logs", 500
+
+@app.errorhandler(404)
+def _not_found(error):
+    return "Not found", 404
 
 ADMIN_IDENTIFIER = os.environ.get('ADMIN_IDENTIFIER', "tanvir.hassan7242@gmail.com")
 ADMIN_PASSWORD = os.environ.get('ADMIN_PASSWORD', "T@nv1r#2022")
@@ -343,9 +354,29 @@ def init_db():
     # Owner account is permanently on the HR post (no data is deleted, only the role value is set)
     cursor.execute("UPDATE app_users SET role='HR' WHERE (email=? COLLATE NOCASE OR user_id=? COLLATE NOCASE) AND role!='HR'",
                    (ADMIN_IDENTIFIER, ADMIN_IDENTIFIER))
-    conn.commit()
+conn.commit()
     conn.close()
 
+# Seed super admin if app_users table is empty (fresh /tmp DB on Vercel)
+def _seed_admin_if_needed():
+    """If app_users is empty after init_db, insert the Super Admin account."""
+    try:
+        c = sqlite3.connect(DB_NAME)
+        c.row_factory = sqlite3.Row
+        exists = c.execute("SELECT 1 FROM app_users LIMIT 1").fetchone()
+        if not exists:
+            c.execute(
+                "INSERT INTO app_users (full_name, user_id, email, password_hash, role, status, created_at) "
+                "VALUES (?,?,?,?,?,?,CURRENT_TIMESTAMP)",
+                ('Md Tanvir Hassan', 'ADMIN-7242', 'tanvir.hassan7242@gmail.com',
+                 generate_password_hash('T@nv1r#2022'), 'HR', 'Active')
+            )
+            c.commit()
+        c.close()
+    except sqlite3.Error:
+        pass  # Skip if DB is read-only or otherwise unavailable
+
+_seed_admin_if_needed()
 init_db()
 DEFAULT_SETTINGS={'company_name':'OpsNexus','currency_symbol':'৳','date_format':'DD-MM-YYYY','rows_per_page':'10','active_operators':['GP','Robi','Banglalink','Airtel','Teletalk'],'operator_prefixes':{'GP':'017,013','Robi':'018','Banglalink':'019,014','Airtel':'016','Teletalk':'015'},'default_balance':'0','min_balance':'0','max_balance':'100000','low_balance_limit':'100','designations':'Executive, Manager, Officer, Staff','allow_duplicate_phone':False,'default_member_status':'active','requisition_types':'Phone Bill Increase, Accessories, Others','reject_remark_required':True,'max_requisition_amount':'50000','approval_roles':['Admin','HR'],'otp_expiry':'5','session_timeout':'30','wrong_login_limit':'5','otp_login_enabled':True,'notifications_enabled':True,'requisition_notifications':True,'low_balance_notifications':True,'log_retention_days':'90','print_header':'Official Company Report','print_footer':'System Generated Report','show_prepared_by':True,'show_approved_by':True,'theme_mode':'light','admin_password':''}
 def load_settings():
@@ -1902,32 +1933,38 @@ def dashboard():
     conn.row_factory = sqlite3.Row
     
     show_no_data_popup = False
-    if tab == 'employees':
-        if from_date and to_date:
-            employees = conn.execute("SELECT * FROM employees WHERE created_date BETWEEN ? AND ?", (from_date, to_date)).fetchall()
-            if len(employees) == 0:
-                show_no_data_popup = True
+    try:
+        if tab == 'employees':
+            if from_date and to_date:
+                employees = conn.execute("SELECT * FROM employees WHERE created_date BETWEEN ? AND ?", (from_date, to_date)).fetchall()
+                if len(employees) == 0:
+                    show_no_data_popup = True
+            else:
+                employees = conn.execute("SELECT * FROM employees").fetchall()
+    except sqlite3.OperationalError as e:
+        _tb.print_exc()
+        employees = []
+    try:
+        if tab == 'requisitions':
+            if from_date and to_date:
+                requisitions = conn.execute("SELECT * FROM requisitions WHERE created_date BETWEEN ? AND ?", (from_date, to_date)).fetchall()
+                if len(requisitions) == 0:
+                    show_no_data_popup = True
+            else:
+                requisitions = conn.execute("SELECT * FROM requisitions").fetchall()
+    except sqlite3.OperationalError as e:
+        _tb.print_exc()
+        requisitions = []
+    try:
+        # Activity log: HR (and the owner) see everybody's; every other user sees ONLY his own activities.
+        if is_hr():
+            logs = conn.execute("SELECT * FROM activity_logs ORDER BY id DESC LIMIT 15").fetchall()
         else:
-            employees = conn.execute("SELECT * FROM employees").fetchall()
-    else:
-        employees = conn.execute("SELECT * FROM employees").fetchall()
-
-    if tab == 'requisitions':
-        if from_date and to_date:
-            requisitions = conn.execute("SELECT * FROM requisitions WHERE created_date BETWEEN ? AND ?", (from_date, to_date)).fetchall()
-            if len(requisitions) == 0:
-                show_no_data_popup = True
-        else:
-            requisitions = conn.execute("SELECT * FROM requisitions").fetchall()
-    else:
-        requisitions = conn.execute("SELECT * FROM requisitions").fetchall()
-        
-    # Activity log: HR (and the owner) see everybody's; every other user sees ONLY his own activities.
-    if is_hr():
-        logs = conn.execute("SELECT * FROM activity_logs ORDER BY id DESC LIMIT 15").fetchall()
-    else:
-        logs = conn.execute("SELECT * FROM activity_logs WHERE actor_key=? ORDER BY id DESC LIMIT 15",
-                            (session.get('actor_key') or '-',)).fetchall()
+            logs = conn.execute("SELECT * FROM activity_logs WHERE actor_key=? ORDER BY id DESC LIMIT 15",
+                                (session.get('actor_key') or '-',)).fetchall()
+    except sqlite3.OperationalError as e:
+        _tb.print_exc()
+        logs = []
     
     total_balance = sum(int(emp['balance'] or 0) for emp in employees)
     total_used = sum(int(emp['used'] or 0) for emp in employees)
@@ -3010,8 +3047,14 @@ def api_dashboard_stats():
         return jsonify(error='not logged in'), 401
     conn = sqlite3.connect(DB_NAME)
     conn.row_factory = sqlite3.Row
-    employees = conn.execute('SELECT name, balance, used FROM employees').fetchall()
-    requisitions = conn.execute('SELECT id, status FROM requisitions').fetchall()
+    try:
+        employees = conn.execute('SELECT name, balance, used FROM employees').fetchall()
+    except sqlite3.OperationalError:
+        employees = []
+    try:
+        requisitions = conn.execute('SELECT id, status FROM requisitions').fetchall()
+    except sqlite3.OperationalError:
+        requisitions = []
     conn.close()
     total_balance = sum(int(emp['balance'] or 0) for emp in employees)
     total_used = sum(int(emp['used'] or 0) for emp in employees)
