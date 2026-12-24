@@ -1336,7 +1336,7 @@ BASE_TEMPLATE = '''
         .user-profile-area .profile-pill:active { transform: translateY(0px) scale(0.99); box-shadow: 0 4px 10px rgba(0,0,0,0.45), inset 0 1px 1px rgba(255,255,255,0.18), inset 0 -2px 4px rgba(0,0,0,0.35); }
         .user-profile-area .profile-pill .badge-super-admin { background: linear-gradient(135deg, #1f3b2c, #0d2520); color: #d4edda; padding: 3px 8px; border-radius: 20px; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px; box-shadow: inset 0 1px 0 rgba(255,255,255,0.25), 0 1px 2px rgba(0,0,0,0.3); border: 1px solid rgba(255,255,255,0.15); min-width: 0; }
         .user-profile-area .profile-pill .badge { background: none; color: inherit; padding: 0; font-size: inherit; font-weight: inherit; text-transform: none; min-width: 0; }
-        .user-profile-area .profile-pill .user-name-and-id { display: flex; flex-direction: column; align-items: flex-end; gap: 1px; }
+        .user-profile-area .profile-pill .user-name-and-id { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; }
         .user-profile-area .profile-pill .user-name-display { font-size: 13px; font-weight: 600; letter-spacing: 0.2px; color: #e8f4fd; white-space: nowrap; }
         .user-profile-area .profile-pill .user-id-display { font-size: 10px; color: #66b2ff; font-family: ui-monospace, SF Mono, monospace; }
         .user-profile-area .profile-pill .user-avatar { width: 34px; height: 34px; flex-shrink: 0; }
@@ -5374,6 +5374,10 @@ def dashboard():
             <div class="user-profile-area" onclick="toggleProfileMenu(event)">
                 <div class="profile-pill">
                     <span class="badge {badge_css}">{badge_class}</span>
+                    <div class="user-name-and-id">
+                        <div class="user-name-display">{name_e}</div>
+                        <div class="user-id-display">ID: {user_id_e}</div>
+                    </div>
                     <div class="user-avatar">
                         <div class="avatar-inner">
                             <span class="m-icon">M</span>
