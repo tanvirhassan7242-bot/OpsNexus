@@ -1305,6 +1305,7 @@ BASE_TEMPLATE = '''
         
         /* Top Header */
         .top-header { background: #ffffff; height: 65px; border-bottom: 1px solid #e2e8f0; display: flex; justify-content: space-between; align-items: center; padding: 0 20px; position: fixed; top: 0; left: 0; right: 0; z-index: 1000; }
+        .top-header .right-actions { display: flex; align-items: center; margin-left: auto; gap: 12px; }
         
         /* Brand Logo Container */
         .brand-logo-container { display: flex; align-items: center; gap: 12px; font-family: 'Inter', system-ui, sans-serif; text-decoration: none; }
@@ -1343,6 +1344,10 @@ BASE_TEMPLATE = '''
         .user-profile-area .profile-pill .user-avatar .avatar-inner::after { content: ''; position: absolute; inset: 4px; border-radius: 50%; border: 1.5px solid rgba(229, 193, 88, 0.55); }
         .user-profile-area .profile-pill .user-avatar .avatar-inner .online-dot { position: absolute; bottom: 2px; right: 2px; width: 8px; height: 8px; border-radius: 50%; background: #22c55e; border: 1.5px solid #1e293b; box-shadow: 0 1px 2px rgba(0,0,0,0.5); }
         .user-profile-area .profile-pill .user-avatar .avatar-inner .m-icon { font-size: 14px; }
+
+        .user-profile-area .right-actions { display: flex; align-items: center; margin-left: auto; gap: 12px; }
+        .user-profile-area .recycle-bin-icon { font-size: 18px; color: #f87171; }
+        .user-profile-area .notification-bell { font-size: 18px; color: #fda4a4; }
 
         /* Layout & Sidebar */
         .app-layout { display: flex; margin-top: 65px; min-height: calc(100vh - 65px); position: relative; z-index: 1; }
@@ -5389,6 +5394,10 @@ def dashboard():
                     <a href="/dashboard?tab=activity_log" class="dropdown-item">Activity Log</a>
                     <a href="/dashboard?tab=theme" class="dropdown-item">Theme</a>
                     <a href="/logout" class="dropdown-item logout-btn">Logout</a>
+                </div>
+                <div class="right-actions">
+                    <div class="recycle-bin-icon">🗑️</div>
+                    <div class="notification-bell">🔔</div>
                 </div>
             </div>
         </div>
