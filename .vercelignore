@@ -1,0 +1,5 @@
+android/
+node_modules/
+www/
+*.db
+static/releases/*.apk
