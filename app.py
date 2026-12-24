@@ -43,12 +43,27 @@ ADMIN_IDENTIFIER = os.environ.get('ADMIN_IDENTIFIER', "tanvir.hassan7242@gmail.c
 ADMIN_PASSWORD = os.environ.get('ADMIN_PASSWORD', "T@nv1r#2022")
 
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
-DB_NAME = os.path.join(APP_DIR, 'fu_infotech.db')
-if os.environ.get('VERCEL') == '1':
-    DB_NAME = os.path.join(tempfile.gettempdir(), 'fu_infotech.db')
-    if not os.path.exists(DB_NAME):
-        shutil.copy2(os.path.join(APP_DIR, 'fu_infotech.db'), DB_NAME)
-DATE_RE = re.compile(r'^\d{4}-\d{2}-\d{2}$')
+
+# === VERCEL SERVERLESS READ-ONY FILESYSTEM PROTECTION ===
+IS_VERCEL = bool(os.environ.get('VERCEL') or os.environ.get('VERCEL_ENV')
+                 or not os.access(os.path.dirname(os.path.abspath(__file__)), os.W_OK))
+# Detect if the bundled fu_infotech.db is on a read-only filesystem (Vercel)
+# Vercel's /var/task is read-only: copy DB to /tmp at first use only
+if IS_VERCEL:
+    # Use /tmp for the SQLite database on Vercel (writable temp dir)
+    _VERCEL_DB = os.path.join(tempfile.gettempdir(), 'fu_infotech.db')
+    # Only copy from bundled read-only DB if /tmp/db does not already exist
+    if not os.path.exists(_VERCEL_DB):
+        try:
+            bundled_db = os.path.join(APP_DIR, 'fu_infotech.db')
+            if os.path.exists(bundled_db):
+                shutil.copy2(bundled_db, _VERCEL_DB)
+        except OSError:
+            pass  # Read-only filesystem: skip copy, /tmp/db may be freshly initialized
+    DB_NAME = _VERCEL_DB
+else:
+    # Local Windows PC: use the project fu_infotech.db normally
+    DB_NAME = os.path.join(APP_DIR, 'fu_infotech.db')
 
 
 # ---------------------------------------------------------------------------
@@ -4774,6 +4789,18 @@ def save_theme():
 def logout():
     session.clear()
     return redirect(url_for('login'))
+
+@app.errorhandler(Exception)
+def handle_error(error):
+    """Lightweight fallback: log traceback and return JSON error instead of 500 crash."""
+    import traceback
+    traceback_str = traceback.format_exception(type(error), error, error.__traceback__)
+    # In production / Vercel, just return a safe JSON response
+    if os.environ.get('VERCEL'):
+        return jsonify(error='internal server error'), 500
+    # In development, re-raise so the debugger shows
+    raise error
+
 
 if __name__ == '__main__':
     # debug=True with host 0.0.0.0 exposes the Werkzeug debugger to the network.
