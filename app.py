@@ -42,6 +42,8 @@ app.config['SESSION_COOKIE_SAMESITE'] = 'Lax'
 ADMIN_IDENTIFIER = os.environ.get('ADMIN_IDENTIFIER', "tanvir.hassan7242@gmail.com")
 ADMIN_PASSWORD = os.environ.get('ADMIN_PASSWORD', "T@nv1r#2022")
 
+DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
 
 # === VERCEL SERVERLESS READ-ONY FILESYSTEM PROTECTION ===
@@ -2455,6 +2457,9 @@ def dashboard():
 
         ''' + req_metrics_cards_html + '''
 
+        # Bulk action button for requisitions
+        req_bulk_btn = '<a href="/dashboard?tab=requisitions" style="background: #64748B; color: white; padding: 8px 16px; border-radius: 6px; text-decoration: none; font-size: 13px;">Reset</a>'
+        # Bulk action button for requisitions
         <div class="panel">
             <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px;">
                 <h3 style="margin: 0;">📋 Office Requisition List (''' + str(len(requisitions)) + ''')</h3>
