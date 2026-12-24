@@ -3,7 +3,7 @@
   "appName": "OpsNexus",
   "webDir": "dist",
   "server": {
-    "url": "https://opsnexusadmin.vercel.app",
+    "url": "https://opsnexus-admin.vercel.app",
     "cleartext": true
   }
 }
