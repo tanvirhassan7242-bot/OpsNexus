@@ -5379,16 +5379,17 @@ def dashboard():
                         </div>
                     </div>
                 </div>
-            </div>
-            <div class="profile-dropdown" id="profileDropdown">
-                <div class="dropdown-header-info">
-                    <div class="d-name">{name_e}</div>
-                    <div class="d-email">{user_email_e}</div>
+                <div class="profile-dropdown" id="profileDropdown">
+                    <div class="dropdown-header">
+                        <div class="d-name">{name_e}</div>
+                        <div class="d-email">{user_email_e}</div>
+                    </div>
+                    <div class="dropdown-divider"></div>
+                    <a href="/dashboard?tab=profile" class="dropdown-item">My Profile / Profile Settings</a>
+                    <a href="/dashboard?tab=activity_log" class="dropdown-item">Activity Log</a>
+                    <a href="/dashboard?tab=theme" class="dropdown-item">Theme</a>
+                    <a href="/logout" class="dropdown-item logout-btn">Logout</a>
                 </div>
-                <a href="/dashboard?tab=profile">My Profile / Profile Settings</a>
-                <a href="/dashboard?tab=activity_log">Activity Log</a>
-                <a href="/dashboard?tab=theme">Theme</a>
-                <a href="/logout" class="logout-btn">Logout</a>
             </div>
         </div>
     </div>
