@@ -1933,6 +1933,8 @@ def dashboard():
     conn.row_factory = sqlite3.Row
     
     show_no_data_popup = False
+    employees = []
+    requisitions = []
     try:
         if tab == 'employees':
             if from_date and to_date:
