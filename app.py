@@ -4790,18 +4790,6 @@ def logout():
     session.clear()
     return redirect(url_for('login'))
 
-@app.errorhandler(Exception)
-def handle_error(error):
-    """Lightweight fallback: log traceback and return JSON error instead of 500 crash."""
-    import traceback
-    traceback_str = traceback.format_exception(type(error), error, error.__traceback__)
-    # In production / Vercel, just return a safe JSON response
-    if os.environ.get('VERCEL'):
-        return jsonify(error='internal server error'), 500
-    # In development, re-raise so the debugger shows
-    raise error
-
-
 if __name__ == '__main__':
     # debug=True with host 0.0.0.0 exposes the Werkzeug debugger to the network.
     # Development-e chalate: set FLASK_DEBUG=1
