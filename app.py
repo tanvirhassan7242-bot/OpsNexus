@@ -5395,12 +5395,12 @@ def dashboard():
                     <a href="/dashboard?tab=theme" class="dropdown-item">Theme</a>
                     <a href="/logout" class="dropdown-item logout-btn">Logout</a>
                 </div>
-                <div class="right-actions">
+            </div>
+        </div>
+        <div class="right-actions">
                     <div class="recycle-bin-icon">🗑️</div>
                     <div class="notification-bell">🔔</div>
                 </div>
-            </div>
-        </div>
     </div>
     <div class="app-layout">
         <div class="sidebar" style="display:flex;flex-direction:column;height:100vh; justify-content: space-between; overflow: hidden;;">
