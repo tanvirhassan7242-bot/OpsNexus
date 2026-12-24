@@ -354,7 +354,7 @@ def init_db():
     # Owner account is permanently on the HR post (no data is deleted, only the role value is set)
     cursor.execute("UPDATE app_users SET role='HR' WHERE (email=? COLLATE NOCASE OR user_id=? COLLATE NOCASE) AND role!='HR'",
                    (ADMIN_IDENTIFIER, ADMIN_IDENTIFIER))
-conn.commit()
+    conn.commit()
     conn.close()
 
 # Seed super admin if app_users table is empty (fresh /tmp DB on Vercel)
