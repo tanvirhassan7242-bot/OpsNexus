@@ -1,4 +1,4 @@
-from flask import Flask, render_template_string, request, redirect, url_for, session, jsonify, g, has_request_context, Response
+﻿from flask import Flask, render_template_string, request, redirect, url_for, session, jsonify, g, has_request_context, Response
 import base64
 try:
     import importlib
@@ -160,12 +160,12 @@ def is_full():
 
 
 REPORT_META = [
-    ('mobile_bill', '📱', 'Monthly Mobile Bill Report', 'Member-wise mobile balance, usage and bill updates for a month'),
-    ('requisition_stats', '📊', 'Monthly Requisition Statistics', 'Approved / pending / rejected counts and type-wise breakdown'),
-    ('user_report', '👤', 'User Management Report', 'All system users, roles, status and new accounts'),
-    ('balance_report', '💰', 'Operator & Balance Report', 'Operator-wise members, balance, usage and low-balance list'),
-    ('activity_report', '🕒', 'Activity Log Report', 'Everything that happened in the system during a month'),
-    ('fund_report', '💼', 'Fund Management Report', 'Monthly fund received, spent, closing balance and full monitoring'),
+    ('mobile_bill', 'ðŸ“±', 'Monthly Mobile Bill Report', 'Member-wise mobile balance, usage and bill updates for a month'),
+    ('requisition_stats', 'ðŸ“Š', 'Monthly Requisition Statistics', 'Approved / pending / rejected counts and type-wise breakdown'),
+    ('user_report', 'ðŸ‘¤', 'User Management Report', 'All system users, roles, status and new accounts'),
+    ('balance_report', 'ðŸ’°', 'Operator & Balance Report', 'Operator-wise members, balance, usage and low-balance list'),
+    ('activity_report', 'ðŸ•’', 'Activity Log Report', 'Everything that happened in the system during a month'),
+    ('fund_report', 'ðŸ’¼', 'Fund Management Report', 'Monthly fund received, spent, closing balance and full monitoring'),
 ]
 
 
@@ -199,6 +199,83 @@ def recycle_add(conn, item_type, item_ref, title, data):
 
 def column_exists(cursor, table, column):
     return any(row[1] == column for row in cursor.execute(f"PRAGMA table_info({table})").fetchall())
+
+
+def _seed_from_initial_json(conn):
+    """Seed a fresh/empty DB (e.g. Vercel /tmp) from data/initial_seed.json.
+    READ-ONLY source is the bundled JSON; real local fu_infotech.db is never modified.
+    Uses INSERT OR IGNORE so existing rows are preserved."""
+    seed_path = os.path.join(APP_DIR, 'data', 'initial_seed.json')
+    if not os.path.exists(seed_path):
+        return False
+    try:
+        with open(seed_path, 'r', encoding='utf-8') as f:
+            seed = json.load(f)
+    except Exception:
+        return False
+    tables = seed.get('tables') or {}
+    if not isinstance(tables, dict):
+        return False
+    cur = conn.cursor()
+
+    def _count(table):
+        try:
+            return cur.execute(f"SELECT COUNT(*) FROM [{table}]").fetchone()[0]
+        except Exception:
+            return 0
+
+    # Seed only when core business tables are empty (fresh Vercel /tmp DB case).
+    # app_users may contain only the auto-seeded admin; allow seeding in that case.
+    employees_n = _count('employees') if 'employees' in tables else 0
+    requisitions_n = _count('requisitions') if 'requisitions' in tables else 0
+    users_n = _count('app_users') if 'app_users' in tables else 0
+    has_real_data = (employees_n > 0 or requisitions_n > 0 or users_n > 1)
+    if has_real_data:
+        return False
+
+    preferred = [
+        'settings','app_settings','access_control','role_permissions','user_themes',
+        'app_users','employees','requisitions','fund_ledger','fund_transactions',
+        'activity_logs','ai_slide_history','hr_notifications','auth_requests','recycle_bin','email_codes'
+    ]
+    ordered = [t for t in preferred if t in tables] + [t for t in tables.keys() if t not in preferred]
+
+    seeded_any = False
+    for t in ordered:
+        meta = tables.get(t) or {}
+        rows = meta.get('rows') or []
+        cols = meta.get('columns') or []
+        if not rows or not cols:
+            continue
+        try:
+            existing_cols = [r[1] for r in cur.execute(f"PRAGMA table_info([{t}])").fetchall()]
+        except Exception:
+            continue
+        if not existing_cols:
+            continue
+        use_cols = [c for c in cols if c in existing_cols]
+        if not use_cols:
+            continue
+        placeholders = ','.join(['?'] * len(use_cols))
+        col_sql = ','.join([f"[{c}]" for c in use_cols])
+        sql = f"INSERT OR IGNORE INTO [{t}] ({col_sql}) VALUES ({placeholders})"
+        for row in rows:
+            try:
+                cur.execute(sql, [row.get(c) for c in use_cols])
+                seeded_any = True
+            except Exception:
+                continue
+    if seeded_any:
+        try:
+            conn.commit()
+        except Exception:
+            pass
+        if IS_VERCEL:
+            try:
+                os.chmod(DB_NAME, 0o666)
+            except Exception:
+                pass
+    return seeded_any
 
 
 def init_db():
@@ -355,6 +432,18 @@ def init_db():
     cursor.execute("UPDATE app_users SET role='HR' WHERE (email=? COLLATE NOCASE OR user_id=? COLLATE NOCASE) AND role!='HR'",
                    (ADMIN_IDENTIFIER, ADMIN_IDENTIFIER))
     conn.commit()
+
+    # On Vercel serverless (/tmp DB), seed real records from bundled JSON when core tables are empty.
+    # This never touches the real local fu_infotech.db (read-only export was used to build the JSON).
+    if IS_VERCEL:
+        try:
+            _seed_from_initial_json(conn)
+        except Exception:
+            pass
+        try:
+            os.chmod(DB_NAME, 0o666)
+        except Exception:
+            pass
     conn.close()
 
 # Seed super admin if app_users table is empty (fresh /tmp DB on Vercel)
@@ -378,7 +467,7 @@ def _seed_admin_if_needed():
 
 _seed_admin_if_needed()
 init_db()
-DEFAULT_SETTINGS={'company_name':'OpsNexus','currency_symbol':'৳','date_format':'DD-MM-YYYY','rows_per_page':'10','active_operators':['GP','Robi','Banglalink','Airtel','Teletalk'],'operator_prefixes':{'GP':'017,013','Robi':'018','Banglalink':'019,014','Airtel':'016','Teletalk':'015'},'default_balance':'0','min_balance':'0','max_balance':'100000','low_balance_limit':'100','designations':'Executive, Manager, Officer, Staff','allow_duplicate_phone':False,'default_member_status':'active','requisition_types':'Phone Bill Increase, Accessories, Others','reject_remark_required':True,'max_requisition_amount':'50000','approval_roles':['Admin','HR'],'otp_expiry':'5','session_timeout':'30','wrong_login_limit':'5','otp_login_enabled':True,'notifications_enabled':True,'requisition_notifications':True,'low_balance_notifications':True,'log_retention_days':'90','print_header':'Official Company Report','print_footer':'System Generated Report','show_prepared_by':True,'show_approved_by':True,'theme_mode':'light','admin_password':''}
+DEFAULT_SETTINGS={'company_name':'OpsNexus','currency_symbol':'à§³','date_format':'DD-MM-YYYY','rows_per_page':'10','active_operators':['GP','Robi','Banglalink','Airtel','Teletalk'],'operator_prefixes':{'GP':'017,013','Robi':'018','Banglalink':'019,014','Airtel':'016','Teletalk':'015'},'default_balance':'0','min_balance':'0','max_balance':'100000','low_balance_limit':'100','designations':'Executive, Manager, Officer, Staff','allow_duplicate_phone':False,'default_member_status':'active','requisition_types':'Phone Bill Increase, Accessories, Others','reject_remark_required':True,'max_requisition_amount':'50000','approval_roles':['Admin','HR'],'otp_expiry':'5','session_timeout':'30','wrong_login_limit':'5','otp_login_enabled':True,'notifications_enabled':True,'requisition_notifications':True,'low_balance_notifications':True,'log_retention_days':'90','print_header':'Official Company Report','print_footer':'System Generated Report','show_prepared_by':True,'show_approved_by':True,'theme_mode':'light','admin_password':''}
 def load_settings():
  c=sqlite3.connect(DB_NAME); c.execute('CREATE TABLE IF NOT EXISTS app_settings(key TEXT PRIMARY KEY,value TEXT NOT NULL)')
  rows=c.execute('SELECT key,value FROM app_settings').fetchall(); c.close(); d=dict(DEFAULT_SETTINGS)
@@ -427,17 +516,17 @@ def log_act(conn, action):
 PERM_ROLES = ['Admin', 'HR', 'Member']
 # (module key, icon, title, description, [(action key, label), ...])
 PERM_MODULES = [
-    ('members', '👥', 'Members', 'Member list, balance and recharge',
+    ('members', 'ðŸ‘¥', 'Members', 'Member list, balance and recharge',
      [('view', 'View'), ('add', 'Add'), ('edit', 'Edit balance'), ('delete', 'Delete')]),
-    ('requisitions', '📋', 'Office Requisition', 'Submit, approve and manage requisitions',
+    ('requisitions', 'ðŸ“‹', 'Office Requisition', 'Submit, approve and manage requisitions',
      [('view', 'View'), ('add', 'Submit'), ('edit', 'Edit'), ('approve', 'Approve / Reject'), ('delete', 'Delete')]),
-    ('users', '👤', 'User Profile', 'User accounts, roles and approvals',
+    ('users', 'ðŸ‘¤', 'User Profile', 'User accounts, roles and approvals',
      [('view', 'View'), ('add', 'Create'), ('edit', 'Edit'), ('approve', 'Approve / Reject'), ('delete', 'Delete')]),
-    ('reports', '📑', 'Reports', 'Monthly printable reports',
+    ('reports', 'ðŸ“‘', 'Reports', 'Monthly printable reports',
      [('view', 'View & Print')]),
-    ('fund', '💼', 'Fund Management', 'Company fund, fund report',
+    ('fund', 'ðŸ’¼', 'Fund Management', 'Company fund, fund report',
      [('view', 'View'), ('add', 'Add / Record')]),
-    ('settings', '⚙️', 'Settings', 'System settings, backup, export',
+    ('settings', 'âš™ï¸', 'Settings', 'System settings, backup, export',
      [('view', 'View'), ('edit', 'Change')]),
 ]
 # Default access = exactly how the app behaved before (A = Admin, H = HR, M = Member)
@@ -2040,7 +2129,7 @@ def dashboard():
                      timer: 4000, timerProgressBar: true, allowEscapeKey: true, allowOutsideClick: true}
                 ) : delete_msg ? (
                     {title: 'Moved to Recycle Bin!',
-                     html: '<div style=\"font-size: 36px; margin: 12px 0; position: relative; height: 50px;\"><span class=\"falling-paper\" style=\"position: absolute; left: calc(50% - 22px);\">📄</span><span style=\"position: absolute; left: calc(50% - 15px); top: 15px;\">🗑️</span></div>' + """ + _d_msg + """,
+                     html: '<div style=\"font-size: 36px; margin: 12px 0; position: relative; height: 50px;\"><span class=\"falling-paper\" style=\"position: absolute; left: calc(50% - 22px);\">ðŸ“„</span><span style=\"position: absolute; left: calc(50% - 15px); top: 15px;\">ðŸ—‘ï¸</span></div>' + """ + _d_msg + """,
                      icon: 'success', confirmButtonText: 'OK', confirmButtonColor: '#2563EB', allowEscapeKey: true, allowOutsideClick: true}
                 ) : (
                     {icon: 'error', title: 'Access denied', text: 'You do not have permission to do that. Please ask the owner for access.', confirmButtonText: 'OK', confirmButtonColor: '#dc2626', allowEscapeKey: true, allowOutsideClick: true}
@@ -2063,10 +2152,10 @@ def dashboard():
     lnk_used = '/report/mobile_bill' if _can_reports else ('/dashboard?tab=employees' if _can_mem else '#')
     lnk_reqs = '/dashboard?tab=requisitions' if _can_req else '#'
     # Overview numbers are hidden for roles that may not open that module (no data leak through the dashboard)
-    _v_emp = str(total_employees) if _can_mem else '—'
-    _v_bal = '৳' + str(total_balance) if _can_mem else '—'
-    _v_used = '৳' + str(total_used) if _can_mem else '—'
-    _v_req = str(total_requisitions) if _can_req else '—'
+    _v_emp = str(total_employees) if _can_mem else 'â€”'
+    _v_bal = 'à§³' + str(total_balance) if _can_mem else 'â€”'
+    _v_used = 'à§³' + str(total_used) if _can_mem else 'â€”'
+    _v_req = str(total_requisitions) if _can_req else 'â€”'
     _tab_perm = {'employees': ('members', 'view'), 'requisitions': ('requisitions', 'view'),
                  'users': ('users', 'view'), 'reports': ('reports', 'view')}
     _denied = tab in _tab_perm and not perm(*_tab_perm[tab])
@@ -2267,15 +2356,15 @@ def dashboard():
 
                 r_type_js = js_attr(req['type'])
                 r_details_js = js_attr(req['details'])
-                _r_edit = ('<a href="#" onclick="openEditReqModal(' + str(req['id']) + ', ' + r_type_js + ', ' + r_details_js + '); return false;">✏️ Edit</a>') if perm('requisitions', 'edit') else ''
-                _r_del = ('<a href="#" onclick="confirmDeleteReq(' + str(req['id']) + '); return false;" class="delete-item">🗑️ Delete</a>') if perm('requisitions', 'delete') else ''
+                _r_edit = ('<a href="#" onclick="openEditReqModal(' + str(req['id']) + ', ' + r_type_js + ', ' + r_details_js + '); return false;">âœï¸ Edit</a>') if perm('requisitions', 'edit') else ''
+                _r_del = ('<a href="#" onclick="confirmDeleteReq(' + str(req['id']) + '); return false;" class="delete-item">ðŸ—‘ï¸ Delete</a>') if perm('requisitions', 'delete') else ''
 
                 action_dropdown = f'''
                     <div class="dropdown" id="dropdown-{req['id']}">
-                        <button type="button" onclick="toggleRowDropdown({req['id']}, event)" class="dropbtn">⋮</button>
+                        <button type="button" onclick="toggleRowDropdown({req['id']}, event)" class="dropbtn">â‹®</button>
                         <div class="dropdown-content" id="dropdown-content-{req['id']}">
                             {_r_edit}
-                            <a href="/print_requisition/{req['id']}" target="_blank">🖨️ Print</a>
+                            <a href="/print_requisition/{req['id']}" target="_blank">ðŸ–¨ï¸ Print</a>
                             {_r_del}
                         </div>
                     </div>
@@ -2438,23 +2527,23 @@ def dashboard():
             _fund_col = '#10b981' if _fund_bal >= 0 else '#dc2626'
             _tb_link = perm('fund', 'view')
             _hr_cards_r = (
-                '<div class="metric-card"><div class="metric-icon" style="background: #fee2e2; color: #dc2626;">💰</div>'
-                '<div class="metric-info"><h3>Total Cost Balance</h3><div class="val" style="color: #dc2626;">৳' + str(total_balance) + '</div></div></div>'
+                '<div class="metric-card"><div class="metric-icon" style="background: #fee2e2; color: #dc2626;">ðŸ’°</div>'
+                '<div class="metric-info"><h3>Total Cost Balance</h3><div class="val" style="color: #dc2626;">à§³' + str(total_balance) + '</div></div></div>'
                 + ('<a class="metric-card" href="/dashboard?tab=settings&section=fund" title="Open Fund Management">' if _tb_link else '<div class="metric-card">')
-                + '<div class="metric-icon" style="background: #dcfce7; color: #10b981;">🏦</div>'
-                '<div class="metric-info"><h3>Total Balance</h3><div class="val" style="color: ' + _fund_col + ';">৳' + str(_fund_bal) + '</div></div>'
+                + '<div class="metric-icon" style="background: #dcfce7; color: #10b981;">ðŸ¦</div>'
+                '<div class="metric-info"><h3>Total Balance</h3><div class="val" style="color: ' + _fund_col + ';">à§³' + str(_fund_bal) + '</div></div>'
                 + ('</a>' if _tb_link else '</div>'))
         req_metrics_cards_html = f'''
         <div class="metrics-grid">
             <div class="metric-card">
-                <div class="metric-icon" style="background: #eff6ff; color: #2563EB;">📋</div>
+                <div class="metric-icon" style="background: #eff6ff; color: #2563EB;">ðŸ“‹</div>
                 <div class="metric-info">
                     <h3>Total Requisitions</h3>
                     <div class="val">{total_requisitions}</div>
                 </div>
             </div>
             <div class="metric-card">
-                <div class="metric-icon" style="background: #dcfce7; color: #10b981;">✅</div>
+                <div class="metric-icon" style="background: #dcfce7; color: #10b981;">âœ…</div>
                 <div class="metric-info">
                     <h3>Active Requisitions</h3>
                     <div class="val">{approved_requisitions}</div>
@@ -2469,7 +2558,7 @@ def dashboard():
             <div style="display: flex; gap: 10px; align-items: center;">
                 <div style="position: relative; display: inline-block;">
             <button type="button" id="filterBtn" onclick="toggleFilterCalendar(event)" style="background: #2563EB; color: white; padding: 8px 16px; border-radius: 6px; border: none; font-size: 14px; font-weight: bold; cursor: pointer; display: inline-flex; align-items: center; gap: 6px;">
-                🔍 Filter
+                ðŸ” Filter
             </button>
             <div id="filterCalendarBox" class="filter-dropdown-box">
                 <h4 style="margin-top: 0; font-size: 14px; color: #1e293b; border-bottom: 1px solid #e2e8f0; padding-bottom: 6px;">Filter by Date Range</h4>
@@ -2496,22 +2585,20 @@ def dashboard():
 
         ''' + req_metrics_cards_html + '''
 
-        # Bulk action button for requisitions
-        req_bulk_btn = '<a href="/dashboard?tab=requisitions" style="background: #64748B; color: white; padding: 8px 16px; border-radius: 6px; text-decoration: none; font-size: 13px;">Reset</a>'
-        # Bulk action button for requisitions
         <div class="panel">
-            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px;">
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; gap: 10px; flex-wrap: wrap;">
                 <h3 style="margin: 0;">📋 Office Requisition List (''' + str(len(requisitions)) + ''')</h3>
-                <div><a href="/dashboard?tab=requisitions" style="background: #64748B; color: white; padding: 8px 14px; border-radius: 8px; text-decoration: none; font-size: 13px;">Reset</a></div>
+                <div style="display:flex; gap:8px; align-items:center;">
+                    ''' + ('''<button type="submit" form="bulkDeleteReqForm" id="bulkDeleteReqBtn" style="display:none; background:#dc2626; color:white; padding:8px 14px; border-radius:8px; border:none; font-size:13px; cursor:pointer;" onclick="return confirm('Delete selected requisitions? This cannot be undone.')">Delete Selected</button>''' if perm('requisitions', 'delete') else '') + '''
+                    <a href="/dashboard?tab=requisitions" style="background: #64748B; color: white; padding: 8px 14px; border-radius: 8px; text-decoration: none; font-size: 13px;">Reset</a>
+                </div>
             </div>
             <form id="bulkDeleteReqForm" action="/bulk_delete_requisitions" method="POST">
+                <input type="hidden" name="tab" value="requisitions">
                 <table>
                     <thead>
                         <tr>
-                            <th style="width: 30px; text-align: center;"><input type="checkbox" id="selectAllReq" onclick="toggleSelectAll(this, \'req-checkbox\', \'bulkDeleteReqBtn\')>' if perm(
-
-
-        <input type="hidden" name="tab" value="requisitions"></th>
+                            ''' + ('''<th style="width: 30px; text-align: center;"><input type="checkbox" id="selectAllReq" onclick="toggleSelectAll(this, 'req-checkbox', 'bulkDeleteReqBtn')"></th>''' if perm('requisitions', 'delete') else '''<th style="width:30px;"></th>''') + '''
                             <th>ID</th>
                             <th>Employee</th>
                             <th>Request Type</th>
@@ -2548,11 +2635,11 @@ def dashboard():
                   <td><span style="display:inline-block;padding:4px 9px;border-radius:20px;{status_style};font-size:11px;font-weight:700">{esc(status)}</span></td>
                   <td>{esc(u["created_at"])}</td>
                   <td><div class="user-row-menu">
-                    <button type="button" class="user-dots" onclick="toggleUserMenu({u['id']})" aria-label="User options">⋮</button>
+                    <button type="button" class="user-dots" onclick="toggleUserMenu({u['id']})" aria-label="User options">â‹®</button>
                     <div class="user-menu" id="userMenu{u['id']}">
-                      {('<button type="button" onclick="openEditUser(' + str(u['id']) + ', this)" data-name="' + esc(u["full_name"]) + '" data-uid="' + esc(u["user_id"]) + '" data-email="' + esc(u["email"] or "") + '" data-role="' + esc(u["role"]) + '">✎ Edit Profile</button>') if perm('users', 'edit') and (is_full() or u["role"] == 'Member') else ''}
-                      {('<form method="POST" action="/approve_user/' + str(u['id']) + '"><button type="submit">✓ Approve</button></form><form method="POST" action="/reject_user/' + str(u['id']) + '" onsubmit="return confirm(&quot;Reject this account?&quot;)"><button type="submit" class="reject-user-action">✕ Reject</button></form>') if perm('users', 'approve') and status == 'Pending' else ''}
-                      {('<form method="POST" action="/delete_user/' + str(u['id']) + '" onsubmit="return confirm(&quot;Delete this user permanently? This cannot be undone.&quot;)"><button type="submit" class="reject-user-action">🗑️ Delete</button></form>') if perm('users', 'delete') and (is_owner() or u["role"] == 'Member') and ('U%d' % u['id']) != session.get('actor_key') and (u["user_id"] or '').lower() != (session.get('user_id') or '').lower() and ADMIN_IDENTIFIER.lower() not in ((u["email"] or '').lower(), (u["user_id"] or '').lower()) else ''}
+                      {('<button type="button" onclick="openEditUser(' + str(u['id']) + ', this)" data-name="' + esc(u["full_name"]) + '" data-uid="' + esc(u["user_id"]) + '" data-email="' + esc(u["email"] or "") + '" data-role="' + esc(u["role"]) + '">âœŽ Edit Profile</button>') if perm('users', 'edit') and (is_full() or u["role"] == 'Member') else ''}
+                      {('<form method="POST" action="/approve_user/' + str(u['id']) + '"><button type="submit">âœ“ Approve</button></form><form method="POST" action="/reject_user/' + str(u['id']) + '" onsubmit="return confirm(&quot;Reject this account?&quot;)"><button type="submit" class="reject-user-action">âœ• Reject</button></form>') if perm('users', 'approve') and status == 'Pending' else ''}
+                      {('<form method="POST" action="/delete_user/' + str(u['id']) + '" onsubmit="return confirm(&quot;Delete this user permanently? This cannot be undone.&quot;)"><button type="submit" class="reject-user-action">ðŸ—‘ï¸ Delete</button></form>') if perm('users', 'delete') and (is_owner() or u["role"] == 'Member') and ('U%d' % u['id']) != session.get('actor_key') and (u["user_id"] or '').lower() != (session.get('user_id') or '').lower() and ADMIN_IDENTIFIER.lower() not in ((u["email"] or '').lower(), (u["user_id"] or '').lower()) else ''}
                     </div>
                   </div></td></tr>'''
             if not rows_html:
@@ -2588,10 +2675,10 @@ def dashboard():
             .user-menu .reject-user-action{{color:#b91c1c}}
             @media(max-width:700px){{.users-grid{{grid-template-columns:1fr}}.users-card{{padding:12px}}}}
             </style>
-            <div class="users-toolbar">{'<button type="button" class="add-user-btn" onclick="openUserModal()">＋ Add New User</button>' if perm('users', 'add') else ''}</div>
+            <div class="users-toolbar">{'<button type="button" class="add-user-btn" onclick="openUserModal()">ï¼‹ Add New User</button>' if perm('users', 'add') else ''}</div>
             <div class="users-card">
               <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px">
-                <div><h2 style="margin:0;color:#1e293b;font-size:20px">👤 User Management</h2><p style="margin:4px 0 0;color:#64748b;font-size:13px">Accounts and approval status</p></div>
+                <div><h2 style="margin:0;color:#1e293b;font-size:20px">ðŸ‘¤ User Management</h2><p style="margin:4px 0 0;color:#64748b;font-size:13px">Accounts and approval status</p></div>
                 <b style="font-size:12px;color:#64748b">{len(user_rows)} user(s)</b>
               </div>
               <div style="overflow-x:auto"><table class="users-table">
@@ -2600,7 +2687,7 @@ def dashboard():
               </table></div>
             </div>
             <div id="addUserModal" class="user-modal-backdrop" role="dialog" aria-modal="true">
-              <div class="user-modal"><div class="user-modal-head"><h3>＋ Create New User</h3><button class="user-modal-close" type="button" onclick="closeUserModal()">×</button></div>
+              <div class="user-modal"><div class="user-modal-head"><h3>ï¼‹ Create New User</h3><button class="user-modal-close" type="button" onclick="closeUserModal()">Ã—</button></div>
                 <div class="user-modal-body"><form method="POST" action="/create_user">
                   <div class="users-grid">
                     <div><label>Full Name</label><input name="full_name" required maxlength="100"></div>
@@ -2615,7 +2702,7 @@ def dashboard():
               </div>
             </div>
             <div id="editUserModal" class="user-modal-backdrop" role="dialog" aria-modal="true">
-              <div class="user-modal"><div class="user-modal-head"><h3>✎ Edit User Profile</h3><button class="user-modal-close" type="button" onclick="closeEditUser()">×</button></div>
+              <div class="user-modal"><div class="user-modal-head"><h3>âœŽ Edit User Profile</h3><button class="user-modal-close" type="button" onclick="closeEditUser()">Ã—</button></div>
                 <div class="user-modal-body"><form method="POST" action="/edit_user">
                   <input type="hidden" name="id" id="editUserId">
                   <div class="users-grid">
@@ -2663,7 +2750,7 @@ def dashboard():
             recycle_ensure(rb_conn)
             rb_rows = rb_conn.execute("SELECT * FROM recycle_bin ORDER BY id DESC").fetchall()
             rb_conn.close()
-            type_icon = {'User': '👤', 'Member': '👥', 'Requisition': '📋'}
+            type_icon = {'User': 'ðŸ‘¤', 'Member': 'ðŸ‘¥', 'Requisition': 'ðŸ“‹'}
             rb_html = ''
             for r_ in rb_rows:
                 try:
@@ -2678,7 +2765,7 @@ def dashboard():
                 rb_html += (
                     '<tr data-type="' + esc(r_['item_type']) + '">'
                     '<td>' + str(r_['id']) + '</td>'
-                    '<td><span class="rb-type rb-' + esc(r_['item_type']) + '">' + type_icon.get(r_['item_type'], '🗂️') + ' ' + esc(r_['item_type']) + '</span></td>'
+                    '<td><span class="rb-type rb-' + esc(r_['item_type']) + '">' + type_icon.get(r_['item_type'], 'ðŸ—‚ï¸') + ' ' + esc(r_['item_type']) + '</span></td>'
                     '<td><b>' + esc(r_['item_title']) + '</b></td>'
                     '<td>#' + esc(r_['item_ref']) + '</td>'
                     '<td>' + esc(r_['deleted_by_name'] or '-') + '<div class="rb-sub">' + esc(r_['deleted_by_role'] or '') + ' &middot; ID: ' + esc(r_['deleted_by_uid'] or '-') + '</div></td>'
@@ -2708,7 +2795,7 @@ def dashboard():
             .rb-del{background:#fef2f2;border:1px solid #fecaca;border-radius:8px;padding:4px 10px}
             </style>
             <div style="display:flex;align-items:center;gap:10px;margin-bottom:18px">
-              <span style="font-size:26px">🗑️</span>
+              <span style="font-size:26px">ðŸ—‘ï¸</span>
               <div><h2 style="margin:0;color:#1e293b">Recycle Bin</h2>
               <p style="margin:3px 0 0;color:#64748b;font-size:13px">Everything deleted from the system, with who deleted it. Visible to HR only.</p></div>
             </div>
@@ -2829,7 +2916,7 @@ def dashboard():
         for log in logs:
             who = ''
             if _hr_view:
-                who = '<td>' + esc(log['actor_name'] or '—') + ((' <span style="color:#64748b;font-size:11px">(' + esc(log['actor_role']) + ')</span>') if log['actor_role'] else '') + '</td>'
+                who = '<td>' + esc(log['actor_name'] or 'â€”') + ((' <span style="color:#64748b;font-size:11px">(' + esc(log['actor_role']) + ')</span>') if log['actor_role'] else '') + '</td>'
             log_rows += f'<tr><td>{esc(log["timestamp"])}</td>{who}<td>{esc(log["action"])}</td></tr>'
 
         _log_sub = 'Recent system actions and user activities of all users.' if _hr_view else 'Your own recent activities.'
@@ -2837,7 +2924,7 @@ def dashboard():
         _empty_cols = 3 if _hr_view else 2
         content_area = f'''
         <div class="panel">
-            <h3>📜 {'System Activity Log' if _hr_view else 'My Activity Log'}</h3>
+            <h3>ðŸ“œ {'System Activity Log' if _hr_view else 'My Activity Log'}</h3>
             <p style="color: #64748b; margin-bottom: 15px;">{_log_sub}</p>
             <table>
                 <thead>
@@ -2880,7 +2967,7 @@ def dashboard():
             meta_list = [m for m in REPORT_META if m[0] != 'fund_report' or perm('fund', 'view')]
             cards = ''.join(
                 f'''<a class="report-folder d3-tilt" href="/report/{k}?month={quote(month)}" style="animation-delay:{i*0.08}s">
-                    <div class="rf-icon">📁</div>
+                    <div class="rf-icon">ðŸ“</div>
                     <div class="rf-num">{i}</div>
                     <div class="rf-emoji">{ic}</div>
                     <div class="rf-title">{esc(title)}</div>
@@ -2902,7 +2989,7 @@ def dashboard():
             .rf-desc{color:var(--t-text2);font-size:13px;margin-top:6px;line-height:1.45}
             @keyframes rfIn{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:none}}
             </style>
-            <div class="report-header"><h2>Reports <span style="font-weight:400;font-size:14px;color:var(--t-text2)">» Select a report below</span></h2>
+            <div class="report-header"><h2>Reports <span style="font-weight:400;font-size:14px;color:var(--t-text2)">Â» Select a report below</span></h2>
             <div class="report-filter"><label>Period:</label><select id="monthSel"><option value="%s">%s</option></select><a class="btn-primary" style="text-decoration:none;color:var(--t-onaccent)">View %s Report</a></div></div>
             <div class="report-grid">""" + cards + "</div><script>document.getElementById('monthSel').addEventListener('change',function(){location.href='/dashboard?tab=reports&month='+this.value});</script>" % (month, month_label, month_label)
 
@@ -2945,12 +3032,9 @@ def dashboard():
         _blocked = ('Access denied' in content_area[:400]) and tab != 'access'
         if tab in _D3_HERO and not _fund_view and not _blocked:
             icon, title, desc, section, toolbar_label = _D3_HERO[tab]
-            # Build custom toolbar for requisitions tab: Filter + Add New Requisition on the right
+            # Requisitions toolbar intentionally empty: Filter/Add New Requisition are rendered in content header (prevents duplicate buttons).
             if tab == 'requisitions':
-                toolbar_html = '<div class="d3-toolbar" style="justify-content: flex-end; padding: 8px 12px;">'
-                toolbar_html += '<button type="button" id="filterBtn" style="background: #2563EB; color: white; padding: 8px 16px; border-radius: 6px; border: none; font-size: 14px;">🔍 Filter</button>'
-                toolbar_html += '<a href="/dashboard?tab=requisitions&show_add_req=1" style="background: #2563EB; color: white; padding: 8px 16px; border-radius: 6px; text-decoration: none; font-size: 14px; margin-left: 8px;">+ Add New Requisition</a>'
-                toolbar_html += '</div>'
+                toolbar_html = ''
             else:
                 toolbar_html = ''
                 if toolbar_label:
@@ -2962,29 +3046,29 @@ def dashboard():
     users_nav_html = ''
     if perm('users', 'view'):
         _uopen = tab in ('users', 'access')
-        users_nav_html = ('<a href="/dashboard?tab=users" class="' + ('active' if _uopen else '') + '" aria-expanded="' + ('true' if _uopen else 'false') + '">👤 Users <span>' + ('⌄' if _uopen else '›') + '</span></a>')
+        users_nav_html = ('<a href="/dashboard?tab=users" class="' + ('active' if _uopen else '') + '" aria-expanded="' + ('true' if _uopen else 'false') + '">ðŸ‘¤ Users <span>' + ('âŒ„' if _uopen else 'â€º') + '</span></a>')
         if _uopen:
-            _uitems = [('users', 'User Profile', '👤')]
+            _uitems = [('users', 'User Profile', 'ðŸ‘¤')]
             if is_owner():
-                _uitems.append(('access', 'Access Control', '🛡️'))
+                _uitems.append(('access', 'Access Control', 'ðŸ›¡ï¸'))
             users_nav_html += '<div class="settings-drawer">' + ''.join(
-                '<a class="settings-drawer-item ' + ('current' if tab == k else '') + '" href="/dashboard?tab=' + k + '"><span class="settings-drawer-arrow">›</span><span>' + ic + ' ' + esc(lb) + '</span></a>'
+                '<a class="settings-drawer-item ' + ('current' if tab == k else '') + '" href="/dashboard?tab=' + k + '"><span class="settings-drawer-arrow">â€º</span><span>' + ic + ' ' + esc(lb) + '</span></a>'
                 for k, lb, ic in _uitems) + '</div>'
     _can_settings = perm('settings', 'view')
     _can_fund_view = perm('fund', 'view')
     settings_nav_html = ''
     if _can_settings or _can_fund_view:
         _sopen = tab == 'settings'
-        settings_nav_html = ('<a href="/dashboard?tab=settings' + ('' if _can_settings else '&section=fund') + '" class="' + ('active' if _sopen else '') + '" aria-expanded="' + ('true' if _sopen else 'false') + '">⚙️ Settings <span>' + ('⌄' if _sopen else '›') + '</span></a>')
+        settings_nav_html = ('<a href="/dashboard?tab=settings' + ('' if _can_settings else '&section=fund') + '" class="' + ('active' if _sopen else '') + '" aria-expanded="' + ('true' if _sopen else 'false') + '">âš™ï¸ Settings <span>' + ('âŒ„' if _sopen else 'â€º') + '</span></a>')
         if _sopen:
             _sitems = []
             if _can_settings:
                 _sitems += [('general', 'General / Company'), ('operator', 'Operator & Recharge'), ('security', 'Security & Access'), ('theme', 'Page & Theme Setup'), ('activity', 'Activity Logs')]
             if _can_fund_view:
-                _sitems.append(('fund', '💼 Fund Management'))
+                _sitems.append(('fund', 'ðŸ’¼ Fund Management'))
             _cur_sec = request.args.get('section', 'general' if _can_settings else 'fund')
             settings_nav_html += '<div class="settings-drawer">' + ''.join(
-                '<a class="settings-drawer-item ' + ('current' if _cur_sec == k else '') + '" href="/dashboard?tab=settings&section=' + k + '"><span class="settings-drawer-arrow">›</span><span>' + esc(lb) + '</span></a>'
+                '<a class="settings-drawer-item ' + ('current' if _cur_sec == k else '') + '" href="/dashboard?tab=settings&section=' + k + '"><span class="settings-drawer-arrow">â€º</span><span>' + esc(lb) + '</span></a>'
                 for k, lb in _sitems) + '</div>'
     notif_bell_html = HR_BELL_HTML if role == 'HR' else ''
     if role == 'HR':
@@ -3027,13 +3111,13 @@ def dashboard():
     </div>
     <div class="app-layout">
         <div class="sidebar">
-            <a href="/dashboard?tab=overview" class="{'active' if tab == 'overview' else ''}">📊 Dashboard <span>›</span></a>
-            {('<a href="/dashboard?tab=employees" class="' + ('active' if tab == 'employees' else '') + '">👥 All Members List <span>›</span></a>') if _can_mem else ''}
-            {('<a href="/dashboard?tab=requisitions" class="' + ('active' if tab == 'requisitions' else '') + '">📋 Office Requisition <span>›</span></a>') if _can_req else ''}
+            <a href="/dashboard?tab=overview" class="{'active' if tab == 'overview' else ''}">ðŸ“Š Dashboard <span>â€º</span></a>
+            {('<a href="/dashboard?tab=employees" class="' + ('active' if tab == 'employees' else '') + '">ðŸ‘¥ All Members List <span>â€º</span></a>') if _can_mem else ''}
+            {('<a href="/dashboard?tab=requisitions" class="' + ('active' if tab == 'requisitions' else '') + '">ðŸ“‹ Office Requisition <span>â€º</span></a>') if _can_req else ''}
             {users_nav_html}
-            {'<a href="/dashboard?tab=ai_slide" class="' + ('active' if tab == 'ai_slide' else '') + '">🤖 AI Slide <span>›</span></a>'}
+            {'<a href="/dashboard?tab=ai_slide" class="' + ('active' if tab == 'ai_slide' else '') + '">ðŸ¤– AI Slide <span>â€º</span></a>'}
             {settings_nav_html}
-            {('<a href="/dashboard?tab=reports" class="' + ('active' if tab == 'reports' else '') + '">📑 Report <span>›</span></a>') if perm('reports', 'view') else ''}
+            {('<a href="/dashboard?tab=reports" class="' + ('active' if tab == 'reports' else '') + '">ðŸ“‘ Report <span>â€º</span></a>') if perm('reports', 'view') else ''}
         </div>
         <div class="main-content">
             {content_area}
@@ -3560,7 +3644,7 @@ def api_excel():
     ws.append(["Slide", "Title", "Points", "Speaker notes"])
     ws.append([1, deck["title"], deck["subtitle"], deck["notes"]])
     for n, item in enumerate(deck["slides"], 2):
-        ws.append([n, str(item.get("title", "")), "\n".join("• " + b for b in item["bullets"]), item["notes"]])
+        ws.append([n, str(item.get("title", "")), "\n".join("â€¢ " + b for b in item["bullets"]), item["notes"]])
     for row in ws.iter_rows():
         for cell in row:
             if isinstance(cell.value, str):
@@ -4005,10 +4089,10 @@ def update_balance():
     if emp:
         _old_bal = to_int(emp['balance'])
         conn.execute("UPDATE employees SET balance = ? WHERE id = ?", (new_balance, emp_id))
-        log_act(conn, f"Updated balance for {emp['name']} to ৳{new_balance}")
+        log_act(conn, f"Updated balance for {emp['name']} to à§³{new_balance}")
         if new_balance > _old_bal:
             # recharge = money leaves the fund
-            fund_record(conn, 'out', new_balance - _old_bal, 'Member recharge', f"{emp['name']}: ৳{_old_bal} to ৳{new_balance}")
+            fund_record(conn, 'out', new_balance - _old_bal, 'Member recharge', f"{emp['name']}: à§³{_old_bal} to à§³{new_balance}")
         conn.commit()
     conn.close()
     return redirect(url_for('dashboard', tab='employees', success_msg=f"Balance updated successfully for {emp['name'] if emp else 'Member'}!"))
@@ -4104,7 +4188,7 @@ def print_member(emp_id):
                 </tr>
                 <tr>
                     <th>Current Balance</th>
-                    <td style="color: #10b981; font-weight: bold; font-size: 16px;">৳{{ emp['balance'] }}</td>
+                    <td style="color: #10b981; font-weight: bold; font-size: 16px;">à§³{{ emp['balance'] }}</td>
                 </tr>
                 <tr>
                     <th>Registration Date</th>
@@ -4406,11 +4490,11 @@ REPORT_PAGE = """
 </style></head>
 <body>
 <div class="toolbar">
-  <a class="btn gray" href="/dashboard?tab=reports">← Back to Reports</a>
+  <a class="btn gray" href="/dashboard?tab=reports">â† Back to Reports</a>
   {% if use_month %}
   <form method="GET"><label>Month: <input type="month" name="month" value="{{ month }}"></label><button class="btn" type="submit">Show</button></form>
   {% endif %}
-  <button class="btn green" onclick="window.print()">🖨️ Print</button>
+  <button class="btn green" onclick="window.print()">ðŸ–¨ï¸ Print</button>
 </div>
 <div class="pad-bg"><img src="/letterhead.jpg" alt=""></div>
 <table class="pad-wrap"><thead><tr><td><div class="pad-top"></div></td></tr></thead><tfoot><tr><td><div class="pad-bot"></div></td></tr></tfoot><tbody><tr><td>
@@ -4464,7 +4548,7 @@ def report_view(kind):
         month_label = datetime.date.today().strftime('%B %Y')
 
     st = load_settings()
-    cur = str(st.get('currency_symbol', '৳'))
+    cur = str(st.get('currency_symbol', 'à§³'))
     conn = sqlite3.connect(DB_NAME)
     conn.row_factory = sqlite3.Row
     cards, sections, use_month = [], [], True
@@ -4543,7 +4627,7 @@ def report_view(kind):
         limit = to_int(st.get('low_balance_limit', 100), 100)
         low = [e for e in emps if (e['balance'] or 0) <= limit]
         cards = [('Members', len(emps)), ('Total Balance', f"{cur}{sum(e['balance'] or 0 for e in emps)}"),
-                 ('Total Used', f"{cur}{sum(e['used'] or 0 for e in emps)}"), (f'Low Balance (≤{limit})', len(low))]
+                 ('Total Used', f"{cur}{sum(e['used'] or 0 for e in emps)}"), (f'Low Balance (â‰¤{limit})', len(low))]
         ops = {}
         for e in emps:
             o = ops.setdefault(e['operator'], [0, 0, 0]); o[0] += 1; o[1] += e['balance'] or 0; o[2] += e['used'] or 0
@@ -4614,9 +4698,9 @@ def report_view(kind):
 # ===========================================================================
 # ACCESS CONTROL page (owner only)
 # ===========================================================================
-_AC_ROLE_META = {'Admin': ('#fb7185', '🛡️'), 'HR': ('#22d3ee', '🧑‍💼'), 'Member': ('#34d399', '👤')}
+_AC_ROLE_META = {'Admin': ('#fb7185', 'ðŸ›¡ï¸'), 'HR': ('#22d3ee', 'ðŸ§‘â€ðŸ’¼'), 'Member': ('#34d399', 'ðŸ‘¤')}
 
-AC_CSS = '<style>\n.ac-wrap{color:var(--d-text,#1e293b)}\n.ac-roles{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:18px;margin-bottom:26px}\n.ac-role{display:flex;align-items:center;gap:14px;padding:16px 18px;position:relative;overflow:visible;animation:acIn .5s ease backwards}\n.ac-role::before{content:"";position:absolute;left:0;top:10px;bottom:10px;width:4px;border-radius:4px;background:var(--c);box-shadow:0 0 14px var(--c)}\n.ac-ring{--p:0;width:58px;height:58px;border-radius:50%;flex:none;display:flex;align-items:center;justify-content:center;background:conic-gradient(var(--c) calc(var(--p)*1%),color-mix(in srgb,var(--d-text,#1e293b) 14%,transparent) 0);position:relative;transition:background .3s;filter:drop-shadow(0 4px 6px color-mix(in srgb,var(--c) 45%,transparent))}\n.ac-ring::after{content:"";position:absolute;inset:6px;border-radius:50%;background:var(--d-surf,#fff);box-shadow:inset 0 2px 4px rgba(0,0,0,.18)}\n.ac-ring span{position:relative;z-index:1;font-size:12px;font-weight:800;color:var(--d-text,#1e293b)}\n.ac-rname{font-size:15px;font-weight:800;color:var(--d-text,#1e293b)}\n.ac-rsub{font-size:12px;color:var(--d-muted,#64748b);margin-top:3px;line-height:1.45}\n.ac-owner{--c:#fbbf24}\n.ac-owner .ac-ring{background:conic-gradient(#fbbf24 100%,color-mix(in srgb,var(--d-text,#1e293b) 14%,transparent) 0)}\n.ac-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:22px}\n.ac-mod{padding:18px;animation:acIn .55s ease backwards}\n.ac-mhead{display:flex;align-items:center;gap:12px;margin-bottom:14px}\n.ac-mico{width:44px;height:44px;border-radius:13px;display:flex;align-items:center;justify-content:center;font-size:21px;flex:none;background:linear-gradient(145deg,var(--d-soft,#eff6ff),var(--d-surf2,#f8fafc));border:1px solid var(--d-bord,#e2e8f0);box-shadow:0 4px 0 var(--d-edge,#94a3b8),inset 0 1px 0 var(--d-hi,#fff)}\n.ac-mtitle{font-size:15px;font-weight:800;color:var(--d-text,#1e293b)}\n.ac-mdesc{font-size:12px;color:var(--d-muted,#64748b);margin-top:2px}\n.ac-mcount{margin-left:auto;font-size:11px;font-weight:800;color:var(--d-acc,#2563eb);background:var(--d-soft,#eff6ff);border:1px solid var(--d-glow,#93c5fd);padding:4px 10px;border-radius:12px;white-space:nowrap;box-shadow:0 2px 0 var(--d-edge,#94a3b8)}\n.ac-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:12px 0;border-top:1px dashed var(--d-bord,#e2e8f0)}\n.ac-rl{width:74px;flex:none;font-size:12.5px;font-weight:800;color:var(--d-text2,#475569);display:flex;align-items:center;gap:7px}\n.ac-rl i{width:9px;height:9px;border-radius:50%;background:var(--c);box-shadow:0 0 8px var(--c)}\n.ac-chips{display:flex;flex-wrap:wrap;gap:9px;flex:1}\n.ac-chip{position:relative;cursor:pointer;user-select:none}\n.ac-chip input{position:absolute;opacity:0;pointer-events:none}\n.ac-chip span{display:inline-flex;align-items:center;gap:6px;padding:6px 12px;border-radius:10px;font-size:12px;font-weight:700;color:var(--d-muted,#64748b);background:linear-gradient(180deg,var(--d-surf,#fff),var(--d-surf2,#f8fafc));border:1px solid var(--d-bord,#e2e8f0);box-shadow:0 3px 0 var(--d-edge,#94a3b8),inset 0 1px 0 var(--d-hi,#fff);transition:transform .12s,box-shadow .12s,background .18s,color .18s}\n.ac-chip span::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--d-muted,#94a3b8);opacity:.6;transition:all .18s}\n.ac-chip:hover span{transform:translateY(-1px);color:var(--d-text,#1e293b)}\n.ac-chip input:checked+span{color:var(--d-on,#fff);background:linear-gradient(180deg,color-mix(in srgb,var(--d-acc,#2563eb) 78%,#fff),var(--d-acc,#2563eb));border-color:var(--d-acc,#2563eb);box-shadow:0 3px 0 var(--d-hov,#1d4ed8),0 0 18px -2px var(--d-glow,#60a5fa),inset 0 1px 0 rgba(255,255,255,.35)}\n.ac-chip input:checked+span::before{background:#fff;opacity:1;box-shadow:0 0 8px #fff}\n.ac-chip:active span{transform:translateY(2px);box-shadow:0 1px 0 var(--d-edge,#94a3b8)}\n.ac-chip input:checked:active+span,.ac-chip:active input:checked+span{box-shadow:0 1px 0 var(--d-hov,#1d4ed8)}\n.ac-chip input:focus-visible+span{outline:2px solid var(--d-acc,#2563eb);outline-offset:2px}\n.ac-all{flex:none;background:linear-gradient(180deg,var(--d-surf,#fff),var(--d-surf2,#f8fafc))!important;color:var(--d-acc,#2563eb)!important;border:1px solid var(--d-bord,#e2e8f0)!important;border-radius:9px;padding:5px 10px!important;font-size:11px!important;font-weight:800;cursor:pointer;box-shadow:0 3px 0 var(--d-edge,#94a3b8)}\n.ac-all:hover{background:var(--d-soft,#eff6ff)!important}\n.ac-all:active{transform:translateY(2px);box-shadow:0 1px 0 var(--d-edge,#94a3b8)}\n.ac-bar{position:sticky;bottom:14px;z-index:30;margin-top:26px;display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:14px 18px;border-radius:16px;background:color-mix(in srgb,var(--d-surf,#fff) 92%,transparent);border:1px solid var(--d-bord,#e2e8f0);backdrop-filter:blur(8px);box-shadow:inset 0 1px 0 var(--d-hi,#fff),0 5px 0 var(--d-edge,#94a3b8),0 24px 40px -14px var(--d-sh,rgba(0,0,0,.4))}\n.ac-bar .ac-msg{font-size:12.5px;color:var(--d-muted,#64748b);flex:1;min-width:200px}\n.ac-bar.dirty .ac-msg{color:#d97706;font-weight:700}\n.ac-bar.dirty .ac-msg::before{content:"● ";animation:acBlink 1.2s infinite}\n.ac-save{font-weight:800!important;padding:11px 24px!important;font-size:14px!important}\n.ac-reset{background:linear-gradient(180deg,var(--d-surf,#fff),var(--d-surf2,#f8fafc))!important;color:#e11d48!important;border:1px solid color-mix(in srgb,#e11d48 45%,var(--d-bord,#e2e8f0))!important;border-radius:10px;padding:10px 16px!important;font-size:13px!important;font-weight:800;box-shadow:0 4px 0 var(--d-edge,#94a3b8);cursor:pointer}\n.ac-reset:hover{background:color-mix(in srgb,#e11d48 10%,var(--d-surf,#fff))!important}\n.ac-reset:active{transform:translateY(3px);box-shadow:0 1px 0 var(--d-edge,#94a3b8)}\n.ac-note{margin-top:18px;font-size:12px;color:var(--d-muted,#64748b);line-height:1.6}\n@keyframes acBlink{50%{opacity:.25}}\n@keyframes acIn{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}\n@media (prefers-reduced-motion:reduce){.ac-wrap *,.ac-wrap *::before,.ac-wrap *::after{animation:none!important}}\n@media(max-width:560px){.ac-grid{grid-template-columns:1fr}.ac-rl{width:100%}}\n</style>'
+AC_CSS = '<style>\n.ac-wrap{color:var(--d-text,#1e293b)}\n.ac-roles{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:18px;margin-bottom:26px}\n.ac-role{display:flex;align-items:center;gap:14px;padding:16px 18px;position:relative;overflow:visible;animation:acIn .5s ease backwards}\n.ac-role::before{content:"";position:absolute;left:0;top:10px;bottom:10px;width:4px;border-radius:4px;background:var(--c);box-shadow:0 0 14px var(--c)}\n.ac-ring{--p:0;width:58px;height:58px;border-radius:50%;flex:none;display:flex;align-items:center;justify-content:center;background:conic-gradient(var(--c) calc(var(--p)*1%),color-mix(in srgb,var(--d-text,#1e293b) 14%,transparent) 0);position:relative;transition:background .3s;filter:drop-shadow(0 4px 6px color-mix(in srgb,var(--c) 45%,transparent))}\n.ac-ring::after{content:"";position:absolute;inset:6px;border-radius:50%;background:var(--d-surf,#fff);box-shadow:inset 0 2px 4px rgba(0,0,0,.18)}\n.ac-ring span{position:relative;z-index:1;font-size:12px;font-weight:800;color:var(--d-text,#1e293b)}\n.ac-rname{font-size:15px;font-weight:800;color:var(--d-text,#1e293b)}\n.ac-rsub{font-size:12px;color:var(--d-muted,#64748b);margin-top:3px;line-height:1.45}\n.ac-owner{--c:#fbbf24}\n.ac-owner .ac-ring{background:conic-gradient(#fbbf24 100%,color-mix(in srgb,var(--d-text,#1e293b) 14%,transparent) 0)}\n.ac-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:22px}\n.ac-mod{padding:18px;animation:acIn .55s ease backwards}\n.ac-mhead{display:flex;align-items:center;gap:12px;margin-bottom:14px}\n.ac-mico{width:44px;height:44px;border-radius:13px;display:flex;align-items:center;justify-content:center;font-size:21px;flex:none;background:linear-gradient(145deg,var(--d-soft,#eff6ff),var(--d-surf2,#f8fafc));border:1px solid var(--d-bord,#e2e8f0);box-shadow:0 4px 0 var(--d-edge,#94a3b8),inset 0 1px 0 var(--d-hi,#fff)}\n.ac-mtitle{font-size:15px;font-weight:800;color:var(--d-text,#1e293b)}\n.ac-mdesc{font-size:12px;color:var(--d-muted,#64748b);margin-top:2px}\n.ac-mcount{margin-left:auto;font-size:11px;font-weight:800;color:var(--d-acc,#2563eb);background:var(--d-soft,#eff6ff);border:1px solid var(--d-glow,#93c5fd);padding:4px 10px;border-radius:12px;white-space:nowrap;box-shadow:0 2px 0 var(--d-edge,#94a3b8)}\n.ac-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:12px 0;border-top:1px dashed var(--d-bord,#e2e8f0)}\n.ac-rl{width:74px;flex:none;font-size:12.5px;font-weight:800;color:var(--d-text2,#475569);display:flex;align-items:center;gap:7px}\n.ac-rl i{width:9px;height:9px;border-radius:50%;background:var(--c);box-shadow:0 0 8px var(--c)}\n.ac-chips{display:flex;flex-wrap:wrap;gap:9px;flex:1}\n.ac-chip{position:relative;cursor:pointer;user-select:none}\n.ac-chip input{position:absolute;opacity:0;pointer-events:none}\n.ac-chip span{display:inline-flex;align-items:center;gap:6px;padding:6px 12px;border-radius:10px;font-size:12px;font-weight:700;color:var(--d-muted,#64748b);background:linear-gradient(180deg,var(--d-surf,#fff),var(--d-surf2,#f8fafc));border:1px solid var(--d-bord,#e2e8f0);box-shadow:0 3px 0 var(--d-edge,#94a3b8),inset 0 1px 0 var(--d-hi,#fff);transition:transform .12s,box-shadow .12s,background .18s,color .18s}\n.ac-chip span::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--d-muted,#94a3b8);opacity:.6;transition:all .18s}\n.ac-chip:hover span{transform:translateY(-1px);color:var(--d-text,#1e293b)}\n.ac-chip input:checked+span{color:var(--d-on,#fff);background:linear-gradient(180deg,color-mix(in srgb,var(--d-acc,#2563eb) 78%,#fff),var(--d-acc,#2563eb));border-color:var(--d-acc,#2563eb);box-shadow:0 3px 0 var(--d-hov,#1d4ed8),0 0 18px -2px var(--d-glow,#60a5fa),inset 0 1px 0 rgba(255,255,255,.35)}\n.ac-chip input:checked+span::before{background:#fff;opacity:1;box-shadow:0 0 8px #fff}\n.ac-chip:active span{transform:translateY(2px);box-shadow:0 1px 0 var(--d-edge,#94a3b8)}\n.ac-chip input:checked:active+span,.ac-chip:active input:checked+span{box-shadow:0 1px 0 var(--d-hov,#1d4ed8)}\n.ac-chip input:focus-visible+span{outline:2px solid var(--d-acc,#2563eb);outline-offset:2px}\n.ac-all{flex:none;background:linear-gradient(180deg,var(--d-surf,#fff),var(--d-surf2,#f8fafc))!important;color:var(--d-acc,#2563eb)!important;border:1px solid var(--d-bord,#e2e8f0)!important;border-radius:9px;padding:5px 10px!important;font-size:11px!important;font-weight:800;cursor:pointer;box-shadow:0 3px 0 var(--d-edge,#94a3b8)}\n.ac-all:hover{background:var(--d-soft,#eff6ff)!important}\n.ac-all:active{transform:translateY(2px);box-shadow:0 1px 0 var(--d-edge,#94a3b8)}\n.ac-bar{position:sticky;bottom:14px;z-index:30;margin-top:26px;display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:14px 18px;border-radius:16px;background:color-mix(in srgb,var(--d-surf,#fff) 92%,transparent);border:1px solid var(--d-bord,#e2e8f0);backdrop-filter:blur(8px);box-shadow:inset 0 1px 0 var(--d-hi,#fff),0 5px 0 var(--d-edge,#94a3b8),0 24px 40px -14px var(--d-sh,rgba(0,0,0,.4))}\n.ac-bar .ac-msg{font-size:12.5px;color:var(--d-muted,#64748b);flex:1;min-width:200px}\n.ac-bar.dirty .ac-msg{color:#d97706;font-weight:700}\n.ac-bar.dirty .ac-msg::before{content:"â— ";animation:acBlink 1.2s infinite}\n.ac-save{font-weight:800!important;padding:11px 24px!important;font-size:14px!important}\n.ac-reset{background:linear-gradient(180deg,var(--d-surf,#fff),var(--d-surf2,#f8fafc))!important;color:#e11d48!important;border:1px solid color-mix(in srgb,#e11d48 45%,var(--d-bord,#e2e8f0))!important;border-radius:10px;padding:10px 16px!important;font-size:13px!important;font-weight:800;box-shadow:0 4px 0 var(--d-edge,#94a3b8);cursor:pointer}\n.ac-reset:hover{background:color-mix(in srgb,#e11d48 10%,var(--d-surf,#fff))!important}\n.ac-reset:active{transform:translateY(3px);box-shadow:0 1px 0 var(--d-edge,#94a3b8)}\n.ac-note{margin-top:18px;font-size:12px;color:var(--d-muted,#64748b);line-height:1.6}\n@keyframes acBlink{50%{opacity:.25}}\n@keyframes acIn{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}\n@media (prefers-reduced-motion:reduce){.ac-wrap *,.ac-wrap *::before,.ac-wrap *::after{animation:none!important}}\n@media(max-width:560px){.ac-grid{grid-template-columns:1fr}.ac-rl{width:100%}}\n</style>'
 
 AC_JS = '<script>\n(function(){\n  var form=document.getElementById(\'acForm\'); if(!form) return;\n  var bar=document.getElementById(\'acBar\'), dirty=false, submitting=false;\n  function refresh(){\n    document.querySelectorAll(\'.ac-role[data-role]\').forEach(function(card){\n      var r=card.getAttribute(\'data-role\');\n      var all=form.querySelectorAll(\'input[data-role="\'+r+\'"]\');\n      var on=form.querySelectorAll(\'input[data-role="\'+r+\'"]:checked\');\n      var p=all.length?Math.round(on.length*100/all.length):0;\n      card.querySelector(\'.ac-ring\').style.setProperty(\'--p\',p);\n      card.querySelector(\'.ac-ring span\').textContent=p+\'%\';\n      card.querySelector(\'.ac-en\').textContent=on.length;\n    });\n    document.querySelectorAll(\'.ac-mod\').forEach(function(m){\n      var all=m.querySelectorAll(\'input[type=checkbox]\'), on=m.querySelectorAll(\'input[type=checkbox]:checked\');\n      m.querySelector(\'.ac-mcount\').textContent=on.length+\' / \'+all.length+\' allowed\';\n    });\n  }\n  /* "View" is the key of every module: any other action needs View, and no View = nothing else */\n  function enforce(row, changed){\n    var view=row.querySelector(\'input[data-act="view"]\'); if(!view) return;\n    var others=row.querySelectorAll(\'input[type=checkbox]:not([data-act="view"])\');\n    if(changed && changed!==view && changed.checked && !view.checked) view.checked=true;\n    if(!view.checked) others.forEach(function(b){b.checked=false;});\n  }\n  function markDirty(){dirty=true; bar.classList.add(\'dirty\'); document.getElementById(\'acMsg\').textContent=\'Unsaved changes - press Save Access Control to apply.\'; refresh();}\n  form.addEventListener(\'change\',function(e){\n    var row=e.target.closest&&e.target.closest(\'.ac-row\'); if(row) enforce(row,e.target);\n    markDirty();\n  });\n  window.acRow=function(btn){\n    var row=btn.closest(\'.ac-row\'), boxes=row.querySelectorAll(\'input[type=checkbox]\');\n    var turnOn=Array.prototype.some.call(boxes,function(b){return !b.checked;});\n    boxes.forEach(function(b){b.checked=turnOn;});\n    markDirty();\n  };\n  form.addEventListener(\'submit\',function(){submitting=true;});\n  window.addEventListener(\'beforeunload\',function(e){if(dirty&&!submitting){e.preventDefault();e.returnValue=\'\';}});\n  refresh();\n})();\n</script>'
 
@@ -4646,7 +4730,7 @@ def build_access_page():
             '<div class="ac-rsub">' + str(counts[r]) + ' user(s)<br><b class="ac-en">' + str(on) + '</b> / ' + str(total_each) + ' permissions on</div></div></div>')
     role_cards += (
         '<div class="ac-role ac-owner d3-card d3-tilt" style="animation-delay:.21s"><div class="ac-ring"><span>100%</span></div>'
-        '<div><div class="ac-rname">👑 Owner (You)</div><div class="ac-rsub">Full access, always.<br>Cannot be locked out.</div></div></div>')
+        '<div><div class="ac-rname">ðŸ‘‘ Owner (You)</div><div class="ac-rsub">Full access, always.<br>Cannot be locked out.</div></div></div>')
 
     mods = ''
     for mi, (key, icon, title, desc, acts) in enumerate(PERM_MODULES):
@@ -4668,14 +4752,14 @@ def build_access_page():
 
     return (AC_CSS + '''
 <div class="ac-wrap">
-''' + d3_hero('🛡️', 'Access Control', 'Decide which role can open and use which module. Tap a key to switch a permission on (glowing) or off, then press <b>Save</b>. Changes apply to every Admin, HR and Member immediately.', 'System secured', True) + '''
+''' + d3_hero('ðŸ›¡ï¸', 'Access Control', 'Decide which role can open and use which module. Tap a key to switch a permission on (glowing) or off, then press <b>Save</b>. Changes apply to every Admin, HR and Member immediately.', 'System secured', True) + '''
   <div class="ac-roles">''' + role_cards + '''</div>
   <form method="POST" action="/access_control/save" id="acForm">
     <div class="ac-grid">''' + mods + '''</div>
     <div class="ac-bar" id="acBar">
       <div class="ac-msg" id="acMsg">All changes are saved. Only you (the owner) can change this page.</div>
-      <button type="submit" class="ac-save">💾 Save Access Control</button>
-      <button type="submit" class="ac-reset" formaction="/access_control/reset" formnovalidate onclick="return confirm('Reset every permission back to the original defaults?')">↺ Reset to defaults</button>
+      <button type="submit" class="ac-save">ðŸ’¾ Save Access Control</button>
+      <button type="submit" class="ac-reset" formaction="/access_control/reset" formnovalidate onclick="return confirm('Reset every permission back to the original defaults?')">â†º Reset to defaults</button>
     </div>
   </form>
   <div class="ac-note">&#128274; The owner account always keeps full access. Only the owner can delete Admin / HR profiles - that is fixed and not part of this table. Fund boxes and everybody's activity log are visible to the HR role only.</div>
@@ -4758,7 +4842,7 @@ def build_fund_page():
         is_in = r['kind'] == 'in'
         body += ('<tr><td>' + esc(r['entry_date']) + '</td>'
                  '<td><span class="' + ('fm-in">Received' if is_in else 'fm-out">Spent') + '</span></td>'
-                 '<td style="font-weight:700;color:' + ('#16a34a' if is_in else '#dc2626') + '">' + ('+' if is_in else '-') + '৳' + str(r['amount']) + '</td>'
+                 '<td style="font-weight:700;color:' + ('#16a34a' if is_in else '#dc2626') + '">' + ('+' if is_in else '-') + 'à§³' + str(r['amount']) + '</td>'
                  '<td>' + esc(r['source'] or '-') + '</td><td>' + esc(r['note'] or '') + '</td>'
                  '<td>' + esc(r['created_by_name'] or '-') + '</td></tr>')
     if not body:
@@ -4768,10 +4852,10 @@ def build_fund_page():
     if perm('fund', 'add'):
         form_html = '''
 <div class="panel">
-  <h3 style="margin-top:0">➕ Add to Fund</h3>
+  <h3 style="margin-top:0">âž• Add to Fund</h3>
   <form method="POST" action="/fund/add" class="fm-form">
     <div><label>Entry type</label><select name="kind"><option value="in">Fund In - money received</option><option value="out">Fund Out - money spent</option></select></div>
-    <div><label>Amount (৳)</label><input type="number" name="amount" min="1" step="1" required placeholder="e.g. 50000"></div>
+    <div><label>Amount (à§³)</label><input type="number" name="amount" min="1" step="1" required placeholder="e.g. 50000"></div>
     <div><label>Source / purpose</label><input type="text" name="source" maxlength="120" placeholder="e.g. Company transfer, Cash, Bank"></div>
     <div><label>Date</label><input type="date" name="entry_date" value="''' + bd_now().strftime('%Y-%m-%d') + '''"></div>
     <div class="full"><label>Note (optional)</label><input type="text" name="note" maxlength="250" placeholder="Any extra detail"></div>
@@ -4782,22 +4866,22 @@ def build_fund_page():
 
     neg = ' neg' if balance < 0 else ''
     return (FM_CSS + '''
-<div style="display:flex;align-items:center;gap:10px;margin-bottom:18px"><span style="font-size:25px">💼</span><div>
+<div style="display:flex;align-items:center;gap:10px;margin-bottom:18px"><span style="font-size:25px">ðŸ’¼</span><div>
   <h2 style="margin:0;color:#1e293b">Fund Management</h2>
   <p style="margin:3px 0 0;color:#64748b;font-size:13px">How much money you hold in the fund, what came in and what went out.</p></div></div>
 <div class="fm-hero">
   <div class="l">Total balance in fund</div>
-  <div class="v''' + neg + '''">৳''' + str(balance) + '''</div>
+  <div class="v''' + neg + '''">à§³''' + str(balance) + '''</div>
   <div class="fm-mini">
-    <div>This month received<b>৳''' + str(m_in) + '''</b></div>
-    <div>This month spent<b>৳''' + str(m_out) + '''</b></div>
-    <div>All-time received<b>৳''' + str(t_in) + '''</b></div>
-    <div>All-time spent<b>৳''' + str(t_out) + '''</b></div>
+    <div>This month received<b>à§³''' + str(m_in) + '''</b></div>
+    <div>This month spent<b>à§³''' + str(m_out) + '''</b></div>
+    <div>All-time received<b>à§³''' + str(t_in) + '''</b></div>
+    <div>All-time spent<b>à§³''' + str(t_out) + '''</b></div>
   </div>
-  <a class="fm-rep" href="/report/fund_report">📑 Open Fund Report (monthly)</a>
+  <a class="fm-rep" href="/report/fund_report">ðŸ“‘ Open Fund Report (monthly)</a>
 </div>''' + form_html + '''
 <div class="panel">
-  <h3 style="margin-top:0">🧾 Fund History <span style="font-weight:400;font-size:12px;color:#64748b">(latest 100 entries)</span></h3>
+  <h3 style="margin-top:0">ðŸ§¾ Fund History <span style="font-weight:400;font-size:12px;color:#64748b">(latest 100 entries)</span></h3>
   <div style="overflow-x:auto"><table><thead><tr><th>Date</th><th>Type</th><th>Amount</th><th>Source / Purpose</th><th>Note</th><th>Entered by</th></tr></thead>
   <tbody>''' + body + '''</tbody></table></div>
 </div>''')
@@ -4818,13 +4902,13 @@ def fund_add():
         source = 'Fund received' if kind == 'in' else 'Expense'
     conn = sqlite3.connect(DB_NAME)
     fund_record(conn, kind, amount, source, note, entry_date)
-    log_act(conn, "Fund %s: ৳%d (%s)" % ('received' if kind == 'in' else 'spent', amount, source))
+    log_act(conn, "Fund %s: à§³%d (%s)" % ('received' if kind == 'in' else 'spent', amount, source))
     balance = fund_balance(conn)
     conn.commit()
     conn.close()
     verb = 'received' if kind == 'in' else 'spent'
     return redirect(url_for('dashboard', tab='settings', section='fund',
-                            success_msg='Fund updated: ৳%d %s. Current fund balance is ৳%d.' % (amount, verb, balance)))
+                            success_msg='Fund updated: à§³%d %s. Current fund balance is à§³%d.' % (amount, verb, balance)))
 
 
 _LETTERHEAD_BYTES = base64.b64decode(LETTERHEAD_B64)
